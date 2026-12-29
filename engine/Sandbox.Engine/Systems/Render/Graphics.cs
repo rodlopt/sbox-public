@@ -72,6 +72,8 @@ public static partial class Graphics
 				// Material textures stream with them, tails first, unless -borealisvulkan-nostream; -borealisvulkan-texturebudget <MiB> caps them
 				b.Services.StreamTextures = b.Services.AsyncModels && !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nostream" );
 				if ( Sandbox.Utility.CommandLine.GetSwitchInt( "-borealisvulkan-texturebudget", 0 ) is > 0 and var budget ) b.Services.TextureBudgetBytes = (long)budget << 20;
+				MobileRendering.Apply( b.Services );
+
 				// Frames are watched from the first, the menu's: what's made ahead from here on yields to them until a load says
 				// otherwise (the host sets it each frame)
 				b.Device.BuildersYield = true;

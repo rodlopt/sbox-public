@@ -83,6 +83,35 @@ public sealed partial class ModelFile
 	/// <summary>A model of just these meshes, nothing else read: a test's fixture, made in code.</summary>
 	internal static ModelFile OfMeshes( IReadOnlyList<ModelMesh> meshes ) => new( [], [] ) { Name = "fixture", Meshes = meshes, MeshGroups = [], BodyGroups = [], MaterialGroups = [], LodSwitchDistances = [] };
 
+	/// <summary>
+	/// A model made in code, with no file to read. Each mesh's bones are the skeleton's, by the indices <paramref name="meshBones"/>
+	/// gives for it.
+	/// </summary>
+	internal static ModelFile Make( string name, IReadOnlyList<ModelMesh> meshes, IReadOnlyList<int[]> meshBones, IReadOnlyList<string> meshGroups, ulong defaultMeshGroups,
+		IReadOnlyList<MaterialGroup> materialGroups, IReadOnlyList<float> lodDistances, ModelSkeleton skeleton )
+	{
+		var mins = meshes.Count == 0 ? Vector3.Zero : meshes.Select( x => x.Mins ).Aggregate( Vector3.Min );
+		var maxs = meshes.Count == 0 ? Vector3.Zero : meshes.Select( x => x.Maxs ).Aggregate( Vector3.Max );
+		var starts = new ushort[meshBones.Count];
+		for ( int i = 1; i < starts.Length; i++ ) starts[i] = (ushort)(starts[i - 1] + meshBones[i - 1].Length);
+
+		return new ModelFile( [.. meshBones.SelectMany( x => x ).Select( x => (short)x )], starts )
+		{
+			Name = name,
+			KeyValues = "",
+			Meshes = meshes,
+			LodSwitchDistances = lodDistances,
+			LodCount = CountLods( [.. meshes.Select( x => (double)x.LodMask )] ),
+			MeshGroups = meshGroups,
+			DefaultMeshGroupMask = defaultMeshGroups,
+			BodyGroups = MakeBodyGroups( meshGroups, [.. meshes] ),
+			MaterialGroups = materialGroups,
+			Skeleton = skeleton,
+			Mins = mins,
+			Maxs = maxs,
+		};
+	}
+
 	/// <summary>The same model with other meshes (as many, in the same order): a copy with its meshes cooked (<see cref="MeshletCooker.Cook"/>).</summary>
 	internal ModelFile WithMeshes( IReadOnlyList<ModelMesh> meshes ) => Copy( Name, meshes, HasAnimation );
 

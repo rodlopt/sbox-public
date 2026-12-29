@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		s&amp;box itself in a headset that runs Android: the engine, Borealis and Box3D with Sandbox.Portable in the place of
+		engine2, one scene and its game's code. README.md says how to build it.
+		Directory.Build.props and .targets here are empty to keep out the desktop launchers' output folders and apphost.
+	-->
+
+	<PropertyGroup>
+		<TargetFramework>net11.0-android</TargetFramework>
+		<SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
+		<RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifiers>
+		<OutputType>Exe</OutputType>
+		<AssemblyName>SandboxAndroid</AssemblyName>
+		<RootNamespace>SandboxAndroid</RootNamespace>
+		<ApplicationId>com.sbox.scenetest</ApplicationId>
+		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<LangVersion>15</LangVersion>
+		<AndroidPackageFormat>apk</AndroidPackageFormat>
+		<!-- Components are found by reflection -->
+		<PublishTrimmed>false</PublishTrimmed>
+		<EnableDefaultItems>false</EnableDefaultItems>
+		<!-- CA2000: the views belong to Android once they are in the activity -->
+		<NoWarn>$(NoWarn);CA2000;XA0119;XA4211;XA1006</NoWarn>
+		<Game>$(MSBuildThisFileDirectory)../../../game/</Game>
+		<Test>../BorealisAndroid/</Test>
+		<!-- What pack.ps1 makes -->
+		<Packed Condition="'$(Packed)' == ''">$(MSBuildThisFileDirectory)obj/packed/</Packed>
+		<!-- org.khronos.openxr:openxr_loader_for_android on Maven Central -->
+		<OpenXrLoader Condition="'$(OpenXrLoader)' == ''">$(AndroidSdkDirectory)/../openxr-loader-1.1.65/openxr_loader_for_android-1.1.65.aar</OpenXrLoader>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="*.cs" />
+		<Compile Include="$(Test)AppLog.cs;$(Test)ConsoleLog.cs;$(Test)DriverLog.cs;$(Test)LastExit.cs;$(Test)MemoryWatch.cs;$(Test)ShaderSpecializer.cs" Link="Shared/%(Filename)%(Extension)" />
+		<AndroidManifest Include="AndroidManifest.xml" />
+	</ItemGroup>
+
+	<!-- The engine, and everything its assemblies name -->
+	<ItemGroup>
+		<Engine Include="Sandbox.Portable;Sandbox.Rendering;Sandbox.Engine;Sandbox.System;Sandbox.Reflection;Sandbox.Filesystem;Sandbox.Graphics;Sandbox.UI;Sandbox.Layout;Sandbox.Mounting;Sandbox.Navigation;Sandbox.Services;Sandbox.Services.Public;Sandbox.Compiling;Sandbox.Generator;Sandbox.Razor;Sandbox.CodeUpgrader;Sandbox.Hotload;Sandbox.Projects;Sandbox.SolutionGenerator;Sandbox.Desktop" />
+		<Engine Include="Borealis;Borealis.Vulkan;Borealis.Drawing;Borealis.Shaders;Borealis.Content;Borealis.ShaderRuntime;Borealis.Sdl;Borealis.Source2;Borealis.Backend;Borealis.Slang;Breen" />
+		<Engine Include="Facepunch.ActionGraphs;Humanizer;Zio;SkiaSharp;SkiaSharp.HarfBuzz;HarfBuzzSharp;Svg.Custom;Svg.Skia;Svg.Model;ShimSkiaSharp;ExCSS;Topten.RichTextKit;Refit;protobuf-net;protobuf-net.Core;Sentry;ZstdSharp;LiteDB;Azure.Messaging.WebPubSub.Client;Azure.Core" />
+		<Engine Include="Microsoft.AspNetCore.Components;Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;Microsoft.CodeAnalysis.Workspaces;Microsoft.Extensions.Caching.Memory;Microsoft.Bcl.AsyncInterfaces;Mono.Cecil;Mono.Cecil.Rocks;MonoMod.Core;MonoMod.ILHelpers;MonoMod.Backports;MonoMod.Utils" />
+		<Engine Include="System.Composition.AttributedModel;System.Composition.Runtime;System.Composition.TypedParts;System.Composition.Hosting;System.Speech;System.Memory.Data;System.Numerics.Tensors" />
+		<Reference Include="@(Engine->'$(Game)bin/managed/%(Identity).dll')" />
+		<Reference Include="Game/bin/SceneTestGame.dll" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<AndroidNativeLibrary Include="$(Test)native/arm64-v8a/*.so;native/arm64-v8a/*.so" Abi="arm64-v8a" />
+		<AndroidLibrary Include="$(OpenXrLoader)" Bind="false" />
+		<AndroidAsset Include="$(Packed)core/**/*;$(Packed)game/**/*" Link="$([MSBuild]::MakeRelative('$(Packed)', '%(FullPath)'))" />
+	</ItemGroup>
+
+	<Target Name="CheckParts" BeforeTargets="PrepareForBuild">
+		<Error Condition="!Exists( '$(OpenXrLoader)' )" Text="Download openxr_loader_for_android-1.1.65.aar from Maven Central (org.khronos.openxr) and pass its path as OpenXrLoader." />
+		<Error Condition="!Exists( '$(Packed)packed.txt' ) Or !Exists( 'Game/bin/SceneTestGame.dll' )" Text="Run pack.ps1 first: it compiles the game's code and gathers its content." />
+	</Target>
+
+</Project>

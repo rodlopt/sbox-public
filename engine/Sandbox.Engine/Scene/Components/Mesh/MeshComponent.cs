@@ -382,8 +382,11 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 				if ( index == Shapes.Count ) return;
 				var shape = Shapes[index++];
 				shape.Surface = Surface ?? part.Surface;
-				if ( part is PhysicsGroupDescription.BodyPart.MeshPart mesh && shape._shape is PhysicsShape3d physics )
-					physics.SetSurfaces( mesh.Surfaces, Surface );
+				if ( part is not PhysicsGroupDescription.BodyPart.MeshPart mesh )
+					continue;
+
+				if ( shape._shape is PhysicsShape3d physics ) physics.SetSurfaces( mesh.Surfaces, Surface );
+				else if ( shape._shape is Box3DShape box3d ) box3d.SetSurfaces( mesh.Surfaces, Surface );
 			}
 		}
 	}

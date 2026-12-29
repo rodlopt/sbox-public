@@ -28,12 +28,21 @@ public sealed partial class NavMesh
 		geometryVertices.Clear();
 		geometryIndices.Clear();
 
-		if ( world.IsValid() && world._world is PhysicsWorld3d world3d )
-		{
-			var bounds = new BBox(
-				new Vector3( job.BoundsMin.X, job.BoundsMin.Y, MathF.Max( job.MinZ, -0.5f * TileHeightWorldSpace ) ),
-				new Vector3( job.BoundsMax.X, job.BoundsMax.Y, MathF.Min( job.MaxZ, 0.5f * TileHeightWorldSpace ) ) );
+		var bounds = new BBox(
+			new Vector3( job.BoundsMin.X, job.BoundsMin.Y, MathF.Max( job.MinZ, -0.5f * TileHeightWorldSpace ) ),
+			new Vector3( job.BoundsMax.X, job.BoundsMax.Y, MathF.Min( job.MaxZ, 0.5f * TileHeightWorldSpace ) ) );
 
+		if ( world.IsValid() && world._world is Box3DWorld box3d )
+		{
+			foreach ( var shape in box3d.FindShapes( bounds ) )
+			{
+				var body = shape.Body;
+				if ( !relevantBodies.TryGetValue( body, out bool relevant ) ) relevantBodies[body] = relevant = IsBodyRelevantForNavmesh( body );
+				if ( relevant ) shape.AddTriangles( bounds, geometryVertices, geometryIndices );
+			}
+		}
+		else if ( world.IsValid() && world._world is PhysicsWorld3d world3d )
+		{
 			var results = CQueryResult.Create();
 			var shapeVertices = CUtlVectorVector.Create( 0, 512 );
 			var shapeIndices = CUtlVectorUInt32.Create( 0, 1024 );

@@ -32,7 +32,9 @@ internal sealed partial class PhysicsBody3d
 		public readonly Surface Surface => Surface.All.GetValueOrDefault( SelfSurfaceIndex );
 	}
 
-	internal unsafe int GetScrapeContacts( Span<ScrapeContact> buffer )
+	internal override PhysicsBody GetScrapeBody( in ScrapeContact contact ) => contact.OtherBody;
+
+	internal override unsafe int GetScrapeContacts( Span<ScrapeContact> buffer )
 	{
 		if ( native.IsNull || buffer.IsEmpty )
 			return 0;

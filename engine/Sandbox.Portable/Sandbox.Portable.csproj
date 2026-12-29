@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Stands in for engine2 where there is none, like Android: the engine's native functions a scene calls, in C#. -->
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<AssemblyName>Sandbox.Portable</AssemblyName>
+		<OutputPath>..\..\game\bin\managed</OutputPath>
+		<!-- CA2000: what a handle is made for is disposed with its last reference -->
+		<NoWarn>1701;1702;1591;CA2000</NoWarn>
+		<LangVersion>15</LangVersion>
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Borealis\Borealis.csproj" Private="false" />
+		<ProjectReference Include="..\Borealis.Backend\Borealis.Backend.csproj" Private="false" />
+		<ProjectReference Include="..\Borealis.Source2\Borealis.Source2.csproj" Private="false" />
+		<ProjectReference Include="..\Sandbox.Engine\Sandbox.Engine.csproj" Private="false" />
+		<ProjectReference Include="..\Sandbox.Rendering\Sandbox.Rendering.csproj" Private="false" />
+		<ProjectReference Include="..\Sandbox.System\Sandbox.System.csproj" Private="false" />
+	</ItemGroup>
+
+</Project>

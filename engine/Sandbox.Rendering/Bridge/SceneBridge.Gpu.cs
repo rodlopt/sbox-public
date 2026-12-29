@@ -460,7 +460,12 @@ internal sealed partial class SceneBridge
 		if ( state.GpuTarget is null || state.GpuTarget.Size != targetSize || state.GpuTarget.Samples != samples )
 		{
 			state.GpuTarget?.Dispose();
-			state.GpuTarget = ViewTarget.Create( targetSize, samples, TextureFormat.RGBA16161616F, state.System.DepthFormat, "Borealis.Vulkan camera" );
+			state.GpuTarget = ViewTarget.Create( targetSize, samples, MobileRendering.ColorFormat, state.System.DepthFormat, "Borealis.Vulkan camera" );
+			if ( MobileRendering.Enabled )
+			{
+				state.System.DepthPrepass = false;
+				if ( samples > 1 ) backend.Services.ResolveWhileDrawing( state.GpuTarget.Color, state.GpuTarget.Resolved );
+			}
 		}
 
 		// The stages before the scene is finished draw inside its frame. Ambient occlusion runs early on the async compute queue

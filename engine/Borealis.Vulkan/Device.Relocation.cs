@@ -592,7 +592,7 @@ public sealed unsafe partial class Device
 	/// <summary>Destroy the views made ahead that didn't go in: nothing ever named them.</summary>
 	void DestroyViewsAhead()
 	{
-		foreach ( var (_, _, made) in viewsAhead ) Vk.vkDestroyImageView( Vk.Device, made, null );
+		foreach ( var (_, _, made) in viewsAhead ) DestroyImageView( made );
 		viewsAhead.Clear();
 	}
 
@@ -608,7 +608,7 @@ public sealed unsafe partial class Device
 			if ( now != generation || view.View == 0 || !movedTextures.Contains( view.Texture ) )
 			{
 				// Its texture didn't swap (destroyed meanwhile): nothing names the view made for it
-				Vk.vkDestroyImageView( Vk.Device, made, null );
+				DestroyImageView( made );
 				continue;
 			}
 

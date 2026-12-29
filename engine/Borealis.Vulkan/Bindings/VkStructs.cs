@@ -427,6 +427,7 @@ internal unsafe struct VkPhysicalDeviceVulkan13Features
 	public fixed uint values[15];
 
 	public const int ShaderDemoteToHelperInvocation = 5;
+	public const int ShaderTerminateInvocation = 6;
 	public const int SubgroupSizeControl = 7;
 	public const int Synchronization2 = 9;
 	public const int DynamicRendering = 12;

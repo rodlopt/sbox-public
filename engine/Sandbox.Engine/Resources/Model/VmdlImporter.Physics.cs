@@ -21,7 +21,7 @@ internal static partial class VmdlImporter
 		}
 	}
 
-	static int AddPhysics( ModelBuilder builder, Dictionary<string, object> physics, int bodyOffset, ref Dictionary<int, Vector3> massCenters,
+	internal static int AddPhysics( ModelBuilder builder, Dictionary<string, object> physics, int bodyOffset, ref Dictionary<int, Vector3> massCenters,
 		Func<uint, Surface> resolveSurface, ref int surfaceOffset )
 	{
 		if ( physics.GetValueOrDefault( "m_parts" ) is not object[] { Length: > 0 } parts ) return 0;

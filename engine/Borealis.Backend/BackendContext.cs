@@ -422,6 +422,15 @@ internal sealed partial class BackendContext : GpuContext
 	/// </summary>
 	internal CommandList Lend()
 	{
+		// The borrower draws into these after the scope that cleared them
+		if ( boundValid && bound.Color is BackendTexture { ResolveTo: not null } color )
+		{
+			color.ResolveTo = null;
+			color.ColorDiscarded = false;
+		}
+
+		if ( boundValid && bound.Depth is BackendTexture depth && bound.Color is not null ) depth.DepthNeeded = true;
+
 		CloseScope();
 
 		// The borrower may draw to any of them
@@ -733,6 +742,16 @@ internal sealed partial class BackendContext : GpuContext
 			OrderStores( depth, ImageLayout.DepthTarget );
 		}
 
+		// Lists of one frame record in any order, so it doesn't matter whether the scope that clears it has been here yet
+		if ( color is not null && !clearColor ) color.ResolveTo = null;
+		var resolve = clearColor && !suspendScopes ? color?.ResolveTo : null;
+		if ( color is not null ) color.ColorDiscarded = resolve is not null;
+		if ( resolve is not null )
+		{
+			Transition( resolve, ImageLayout.ColorTarget );
+			OrderStores( resolve, ImageLayout.ColorTarget );
+		}
+
 		Span<ColorTarget> colors = stackalloc ColorTarget[2];
 		var colorCount = 0;
 		if ( color is not null )
@@ -740,9 +759,10 @@ internal sealed partial class BackendContext : GpuContext
 			colors[colorCount++] = new ColorTarget
 			{
 				Texture = color.Handle,
+				ResolveTarget = resolve?.Handle ?? default,
 				Srgb = bound.SrgbWrite && BackendDevice.FormatOf( color ).HasSrgb(),
 				Load = clearColor ? LoadOp.Clear : LoadOp.Load,
-				Store = StoreOp.Store,
+				Store = resolve is not null ? StoreOp.DontCare : StoreOp.Store,
 				ClearColor = new System.Numerics.Vector4( clearValue.r, clearValue.g, clearValue.b, clearValue.a ),
 			};
 		}
@@ -759,12 +779,16 @@ internal sealed partial class BackendContext : GpuContext
 		}
 
 		if ( depth is not null && clearDepth ) System.Threading.Interlocked.Increment( ref depth.DepthClears );
+		if ( depth is not null && !clearDepth ) depth.DepthNeeded = true;
+		var discardDepth = device.DiscardsDepth && depth is { DepthNeeded: false } && color is not null && clearDepth && !suspendScopes;
+		if ( depth is not null ) depth.DepthDiscarded = discardDepth;
+
 		var depthTarget = depth is null ? default : new DepthTarget
 		{
 			Texture = depth.Handle,
 			Layer = bound.DepthSlice,
 			Load = clearDepth ? LoadOp.Clear : LoadOp.Load,
-			Store = StoreOp.Store,
+			Store = discardDepth ? StoreOp.DontCare : StoreOp.Store,
 			ClearDepth = 0,
 		};
 
@@ -800,6 +824,7 @@ internal sealed partial class BackendContext : GpuContext
 			r.List.EndRendering();
 			r.Rendering = false;
 			Stored( r.Color );
+			Stored( r.Color?.ResolveTo );
 			Stored( r.Normals );
 			Stored( r.Depth );
 		}
@@ -915,6 +940,8 @@ internal sealed partial class BackendContext : GpuContext
 	void Transition( BackendTexture texture, ImageLayout layout, bool always = false, int firstMip = 0 )
 	{
 		if ( texture is null ) return;
+		if ( texture.DepthDiscarded && layout != ImageLayout.DepthTarget ) texture.DepthNeeded = true;
+		if ( texture.ColorDiscarded && layout != ImageLayout.ColorTarget ) texture.ResolveTo = null;
 		if ( !GraphMeasure.Enabled )
 		{
 			Move( texture, layout, always, firstMip );
@@ -1569,6 +1596,12 @@ internal sealed partial class BackendContext : GpuContext
 	{
 		if ( recording is null || output.Target is not { Samples: > 1 } target ) return;
 		var (source, destination) = (target.Color as BackendTexture, target.Resolved as BackendTexture);
+		if ( source is { ColorDiscarded: true } && source.ResolveTo == destination )
+		{
+			CloseScope();
+			return;
+		}
+
 		if ( !ResolveWeighted( source, destination, 0, 0 ) ) ResolveInto( source, destination );
 	}
 

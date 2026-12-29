@@ -8,11 +8,11 @@ namespace Sandbox;
 [Expose]
 sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 {
-	PhysicsWorld3d _world;
+	PhysicsWorld3dBase _world;
 
-	internal PhysicsWorld3d PhysicsWorld => GetWorld();
+	internal PhysicsWorld3dBase PhysicsWorld => GetWorld();
 
-	PhysicsWorld3d GetWorld()
+	PhysicsWorld3dBase GetWorld()
 	{
 		if ( _world.IsValid() )
 			return _world;
@@ -22,7 +22,7 @@ sealed class ScenePhysicsSystem : GameObjectSystem<ScenePhysicsSystem>
 		if ( Scene is null || !Scene.HasPhysicsWorld )
 			return null;
 
-		_world = Scene.PhysicsWorld?._world as PhysicsWorld3d;
+		_world = Scene.PhysicsWorld?._world as PhysicsWorld3dBase;
 		if ( _world is null )
 			return null;
 

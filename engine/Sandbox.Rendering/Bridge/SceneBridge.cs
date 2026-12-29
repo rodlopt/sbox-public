@@ -1052,7 +1052,12 @@ internal sealed partial class SceneBridge : ISceneRenderer
 				return;
 
 			RenderInto( window, camera, size, setup );
+			return;
 		}
+
+		// A headset's own app has no window
+		if ( swapChain.self == default && VR.VRSystem.Required && camera.TargetEye != StereoTargetEye.None && Gpu is { } headsetGpu )
+			RenderStereo( headsetGpu, camera, null, size, setup );
 	}
 
 	/// <summary>

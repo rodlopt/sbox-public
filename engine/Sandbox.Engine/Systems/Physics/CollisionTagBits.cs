@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.Json.Nodes;
 
 namespace Sandbox.Physics;
@@ -56,6 +57,17 @@ internal sealed class CollisionTagBits
 		if ( tokens is HashSet<uint> set )
 		{
 			foreach ( var token in set )
+			{
+				if ( _bits.TryGetValue( token, out var bit ) ) mask |= 1ul << bit;
+			}
+
+			return mask;
+		}
+
+		// Through the interface these would allocate an enumerator
+		if ( tokens is FrozenSet<uint> frozen )
+		{
+			foreach ( var token in frozen )
 			{
 				if ( _bits.TryGetValue( token, out var bit ) ) mask |= 1ul << bit;
 			}

@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "borealislab" )]
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Rendering" )]
+[assembly: InternalsVisibleTo( "Sandbox.Portable" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.Integration" )]
 
 [assembly: InternalsVisibleTo( "Borealis.Backend" )]

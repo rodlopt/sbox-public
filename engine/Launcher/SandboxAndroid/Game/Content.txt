@@ -1,0 +1,12 @@
+# The heads and bodies that the people in the scene don't have
+-models/citizen_human/heads/citizen_human_malehead02/**
+-models/citizen_human/heads/citizen_human_malehead03/**
+-models/citizen_human/heads/citizen_human_malehead04/**
+-models/citizen_human/heads/citizen_human_malehead05/**
+-models/citizen_human/heads/citizen_human_malehead06/**
+-models/citizen_human/heads/citizen_human_malehead07/**
+-models/citizen_human/heads/citizen_human_femalehead**
+-models/citizen_human/bodies/female/**
+-models/citizen_human/bodies/male/body_male**
+# For the graphs of before, which don't play here
+-**.vanmgrph_c

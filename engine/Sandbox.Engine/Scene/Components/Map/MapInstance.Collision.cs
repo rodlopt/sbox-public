@@ -141,9 +141,6 @@ partial class MapInstance : IHasPhysicsDescription
 		var indicesCount = part.native.GetCollisionAttributeCount();
 		var attributeCount = Physics.CollisionAttributeCount;
 
-		if ( body?._body is not PhysicsBody3d body3d )
-			return;
-
 		if ( indicesCount > 0 )
 		{
 			if ( indicesCount != shapeCount )
@@ -156,17 +153,19 @@ partial class MapInstance : IHasPhysicsDescription
 				var index = part.native.GetCollisionAttributeIndex( i );
 				if ( index < attributeCount )
 				{
-					var shape = body3d.native.GetShape( i );
-					if ( !shape.IsValid() )
-						continue;
-
 					var tags = Physics.GetTags( index );
 					if ( tags is null )
 						continue;
 
-					foreach ( var tag in tags )
+					if ( body._body is PhysicsBody3d body3d )
 					{
-						shape.native.AddTag( tag.Value );
+						var shape = body3d.native.GetShape( i );
+						if ( shape.IsValid() )
+							AddCollisionTags( shape, tags );
+					}
+					else
+					{
+						AddCollisionTags( body.Shapes.ElementAt( i )._shape, tags );
 					}
 				}
 				else
@@ -180,14 +179,17 @@ partial class MapInstance : IHasPhysicsDescription
 			var tags = Physics.GetTags( part.native.m_nCollisionAttributeIndex );
 			foreach ( var shape in body.Shapes )
 			{
-				if ( shape?._shape is not PhysicsShape3d shape3d )
-					continue;
-
-				foreach ( var tag in tags )
-				{
-					shape3d.native.AddTag( tag.Value );
-				}
+				AddCollisionTags( shape?._shape, tags );
 			}
+		}
+	}
+
+	static void AddCollisionTags( PhysicsShapeInternal shape, IReadOnlyList<StringToken> tags )
+	{
+		foreach ( var tag in tags )
+		{
+			if ( shape is PhysicsShape3d shape3d ) shape3d.native.AddTag( tag.Value );
+			else if ( shape is Box3DShape box3d ) box3d.AddTag( tag.Value );
 		}
 	}
 }

@@ -21,6 +21,18 @@ internal sealed class BackendTexture : GpuTexture
 	/// <summary>A depth clear invalidates any Hi-Z built from the previous contents.</summary>
 	internal int DepthClears;
 
+	/// <summary>The last scope to draw to it cleared it and threw it away (<see cref="BackendDevice.DiscardsDepth"/>).</summary>
+	internal bool DepthDiscarded;
+
+	/// <summary>Something loaded or read it after the scope that cleared it, so it's stored from then on.</summary>
+	internal bool DepthNeeded;
+
+	/// <summary>Where scopes that clear this multisampled colour resolve it as they end (<see cref="BackendDevice.ResolveWhileDrawing"/>).</summary>
+	internal BackendTexture ResolveTo;
+
+	/// <summary>The last scope to draw to it resolved it and threw its samples away.</summary>
+	internal bool ColorDiscarded;
+
 	/// <summary>
 	/// The path the device loaded it for (<see cref="BackendDevice.LoadedMaterialTexture"/>'s holds), null for any other: a
 	/// field rather than a table beside it, whose entries the collector walks at every collection.

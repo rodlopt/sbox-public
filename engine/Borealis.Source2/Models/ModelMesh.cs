@@ -180,6 +180,34 @@ public sealed class ModelMesh
 	}
 
 	/// <summary>
+	/// A mesh made in code, its draws finished as a file's are: each reads one vertex buffer, and is indexed.
+	/// </summary>
+	internal static ModelMesh Make( string name, int index, ulong meshGroups, byte lods, Vector3 mins, Vector3 maxs, List<MeshDrawCall> draws,
+		(MeshVertexBuffer[] Vertices, MeshIndexBuffer[] Indices) buffers, IReadOnlyList<MeshBone> bones, int boneWeights, MorphSet morphs )
+	{
+		var vertexBuffers = MergeDrawStreams( draws, buffers.Vertices );
+		EmptyDraws( draws, vertexBuffers, buffers.Indices );
+		var indexBuffers = IndexUnindexedDraws( draws, buffers.Indices );
+
+		return new ModelMesh
+		{
+			Name = name,
+			Index = index,
+			MeshGroupMask = meshGroups,
+			LodMask = lods,
+			Mins = mins,
+			Maxs = maxs,
+			VertexBuffers = vertexBuffers,
+			IndexBuffers = indexBuffers,
+			DrawCalls = draws,
+			Bones = bones,
+			BoneWeightCount = boneWeights,
+			HasMorphs = morphs is not null,
+			Morphs = morphs,
+		};
+	}
+
+	/// <summary>
 	/// A draw that binds several vertex buffers (a run-time mesh's streams: Hammer keeps a mesh's vertex paint and tint in a
 	/// buffer beside its positions) reads one: its buffers' vertices side by side in a buffer added to the mesh's, each
 	/// buffer's fields after the ones before (a semantic already given is left out), from where the draw binds each. Draws

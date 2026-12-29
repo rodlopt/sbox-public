@@ -832,7 +832,59 @@ public sealed unsafe partial class Device
 
 	readonly ReaderWriterLockSlim shaderUse = new();
 
+	readonly Func<byte[], SpecializationConstant[], int, byte[]> specializeShader;
+
+	/// <summary>The most times a pipeline is tried with what <see cref="specializeShader"/> comes up with.</summary>
+	const int SpecializeTries = 16;
+
+	readonly bool unoptimisedPipelines;
+
+	bool SpecializesShaders => specializeShader is not null && !pipelineLibraries;
+
+	/// <summary>
+	/// A module with a pipeline's constants built in (<see cref="DeviceOptions.SpecializeShader"/>), for the caller to destroy
+	/// once the pipeline is made. 0 to use the shader's own.
+	/// </summary>
+	ulong MakeSpecializedModule( in ShaderRecord shader, SpecializationConstant[] constants, int tries, ref bool givesUp )
+	{
+		if ( shader.Code is null || !SpecializesShaders || specializeShader( shader.Code, constants ?? [], tries ) is not { } spirv ) return 0;
+		if ( spirv.Length == 0 )
+		{
+			givesUp = true;
+			return 0;
+		}
+
+		ulong module;
+		fixed ( byte* code = spirv )
+		{
+			var info = new VkShaderModuleCreateInfo { sType = VkStructureType.ShaderModuleCreateInfo, codeSize = (nuint)spirv.Length, pCode = (uint*)code };
+			Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( "vkCreateShaderModule (specialized)" );
+		}
+		return module;
+	}
+
 	ulong MakeGraphicsWithShaders( in GraphicsPipelineInfo info, PipelineParts parts, bool library, ulong layout, ulong* libraries, int libraryCount, uint flags )
+	{
+		GpuException first = null;
+		for ( int tries = 0; ; tries++ )
+		{
+			try
+			{
+				var pipeline = TryGraphicsWithShaders( info, parts, library, layout, libraries, libraryCount, flags, tries );
+				if ( pipeline == 0 ) throw first;
+				if ( first is not null ) message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.PipelineTries", $"{info.Name}: the driver made it on try {tries + 1}" ) );
+				return pipeline;
+			}
+			catch ( GpuException e ) when ( e != first && SpecializesShaders && e.Result != (int)VkResult.ErrorDeviceLost && tries < SpecializeTries )
+			{
+				message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.PipelineTries", $"{info.Name}: the driver failed on try {tries + 1} ({e.Result})" ) );
+				first ??= e;
+			}
+		}
+	}
+
+	/// <summary>0 when it's out of things to try (<see cref="DeviceOptions.SpecializeShader"/>).</summary>
+	ulong TryGraphicsWithShaders( in GraphicsPipelineInfo info, PipelineParts parts, bool library, ulong layout, ulong* libraries, int libraryCount, uint flags, int tries )
 	{
 		using var strings = new NativeStrings();
 		var vertexInputPart = (parts & PipelineParts.VertexInput) != 0;
@@ -843,15 +895,19 @@ public sealed unsafe partial class Device
 		var stages = stackalloc VkPipelineShaderStageCreateInfo[3];
 		var specializations = stackalloc VkSpecializationInfo[3];
 		var stageCount = 0u;
-		void Stage( uint stage, ShaderHandle shader, string entry, SpecializationConstant[] constants, VkPipelineShaderStageCreateInfo* stages, VkSpecializationInfo* specializations, NativeStrings strings )
+		var specialized = stackalloc ulong[3];
+		var givesUp = false;
+		void Stage( uint stage, ShaderHandle shader, string entry, SpecializationConstant[] constants, VkPipelineShaderStageCreateInfo* stages, VkSpecializationInfo* specializations, ulong* specialized, NativeStrings strings, ref bool givesUp )
 		{
+			var record = Shaders.Get( shader.Index, shader.Generation );
+			var own = specialized[stageCount] = MakeSpecializedModule( record, constants, tries, ref givesUp );
 			stages[stageCount] = new VkPipelineShaderStageCreateInfo
 			{
 				sType = VkStructureType.PipelineShaderStageCreateInfo,
 				stage = stage,
-				module = Shaders.Get( shader.Index, shader.Generation ).Module,
+				module = own != 0 ? own : record.Module,
 				pName = strings.Add( entry ?? "main" ),
-				pSpecializationInfo = Specialize( constants, &specializations[stageCount], strings ),
+				pSpecializationInfo = own != 0 ? null : Specialize( constants, &specializations[stageCount], strings ),
 			};
 			stageCount++;
 		}
@@ -860,15 +916,15 @@ public sealed unsafe partial class Device
 		var meshPipeline = info.MeshShader.IsValid;
 		if ( preRasterizationPart )
 		{
-			if ( meshPipeline && info.TaskShader.IsValid ) Stage( Bindings.Vk.StageTask, info.TaskShader, info.TaskEntry, info.TaskConstants, stages, specializations, strings );
-			if ( meshPipeline ) Stage( Bindings.Vk.StageMesh, info.MeshShader, info.MeshEntry, info.MeshConstants, stages, specializations, strings );
-			else Stage( Bindings.Vk.StageVertex, info.VertexShader, info.VertexEntry, info.VertexConstants, stages, specializations, strings );
+			if ( meshPipeline && info.TaskShader.IsValid ) Stage( Bindings.Vk.StageTask, info.TaskShader, info.TaskEntry, info.TaskConstants, stages, specializations, specialized, strings, ref givesUp );
+			if ( meshPipeline ) Stage( Bindings.Vk.StageMesh, info.MeshShader, info.MeshEntry, info.MeshConstants, stages, specializations, specialized, strings, ref givesUp );
+			else Stage( Bindings.Vk.StageVertex, info.VertexShader, info.VertexEntry, info.VertexConstants, stages, specializations, specialized, strings, ref givesUp );
 		}
 
 		VkPipelineShaderStageRequiredSubgroupSizeCreateInfo fragmentSubgroup;
 		if ( fragmentPart && info.FragmentShader.IsValid )
 		{
-			Stage( Bindings.Vk.StageFragment, info.FragmentShader, info.FragmentEntry, info.FragmentConstants, stages, specializations, strings );
+			Stage( Bindings.Vk.StageFragment, info.FragmentShader, info.FragmentEntry, info.FragmentConstants, stages, specializations, specialized, strings, ref givesUp );
 			if ( UsesFragmentWave32( info ) )
 			{
 				fragmentSubgroup = new VkPipelineShaderStageRequiredSubgroupSizeCreateInfo
@@ -979,12 +1035,16 @@ public sealed unsafe partial class Device
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicViewport;
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicScissor;
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicDepthBias;
-			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicCullMode;
-			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicFrontFace;
-			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicDepthBiasEnable;
+			if ( !FixedRenderState )
+			{
+				dynamicStates[dynamicCount++] = Bindings.Vk.DynamicCullMode;
+				dynamicStates[dynamicCount++] = Bindings.Vk.DynamicFrontFace;
+				dynamicStates[dynamicCount++] = Bindings.Vk.DynamicDepthBiasEnable;
+			}
 		}
 
-		if ( fragmentPart )
+		if ( fragmentPart ) dynamicStates[dynamicCount++] = Bindings.Vk.DynamicStencilReference;
+		if ( fragmentPart && !FixedRenderState )
 		{
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicDepthTestEnable;
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicDepthWriteEnable;
@@ -993,7 +1053,6 @@ public sealed unsafe partial class Device
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicStencilOp;
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicStencilCompareMask;
 			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicStencilWriteMask;
-			dynamicStates[dynamicCount++] = Bindings.Vk.DynamicStencilReference;
 		}
 
 		var dynamic = new VkPipelineDynamicStateCreateInfo { sType = VkStructureType.PipelineDynamicStateCreateInfo, dynamicStateCount = dynamicCount, pDynamicStates = dynamicStates };
@@ -1015,7 +1074,7 @@ public sealed unsafe partial class Device
 		var libraryParts = new VkGraphicsPipelineLibraryCreateInfoEXT { sType = VkStructureType.GraphicsPipelineLibraryCreateInfoExt, flags = (uint)parts };
 		var linked = new VkPipelineLibraryCreateInfoKHR { sType = VkStructureType.PipelineLibraryCreateInfoKhr, libraryCount = (uint)libraryCount, pLibraries = libraries };
 		void* next = null;
-		if ( parts != PipelineParts.None || linking )
+		if ( !Vulkan11 && (parts != PipelineParts.None || linking) )
 		{
 			rendering.pNext = next;
 			next = &rendering;
@@ -1033,6 +1092,8 @@ public sealed unsafe partial class Device
 			next = &linked;
 		}
 
+		if ( unoptimisedPipelines && !library ) flags |= Bindings.Vk.PipelineCreateDisableOptimization;
+
 		var create = new VkGraphicsPipelineCreateInfo
 		{
 			sType = VkStructureType.GraphicsPipelineCreateInfo,
@@ -1048,12 +1109,24 @@ public sealed unsafe partial class Device
 			pColorBlendState = outputPart ? &colorBlend : null,
 			pDynamicState = dynamicCount > 0 ? &dynamic : null,
 			layout = preRasterizationPart || fragmentPart || libraryCount > 0 ? layout : 0,
+			renderPass = RenderPasses?.ForPipeline( new ReadOnlySpan<VkFormat>( vkColorFormats, colorFormats.Length ), depthFormat, rendering.stencilAttachmentFormat != VkFormat.Undefined, info.Samples ) ?? 0,
 			basePipelineIndex = -1,
 			flags = flags,
 		};
 
-		ulong pipeline;
-		using ( Enter( "vkCreateGraphicsPipelines" ) ) using ( InCall( libraryCount > 0 ? "vkCreateGraphicsPipelines (link libraries)"u8 : "vkCreateGraphicsPipelines"u8, info.Name ) ) Vk.vkCreateGraphicsPipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateGraphicsPipelines ({info.Name ?? "link"}, {DescribeGraphicsStages( info, parts )})" );
+		ulong pipeline = 0;
+		try
+		{
+			if ( givesUp && tries > 0 ) return 0;
+			using ( Enter( "vkCreateGraphicsPipelines" ) ) using ( InCall( libraryCount > 0 ? "vkCreateGraphicsPipelines (link libraries)"u8 : "vkCreateGraphicsPipelines"u8, info.Name ) ) Vk.vkCreateGraphicsPipelines( Vk.Device, Volatile.Read( ref pipelineCache ), 1, &create, null, &pipeline ).Check( $"vkCreateGraphicsPipelines ({info.Name ?? "link"}, {DescribeGraphicsStages( info, parts )})" );
+		}
+		finally
+		{
+			for ( int i = 0; i < stageCount; i++ )
+			{
+				if ( specialized[i] != 0 ) Vk.vkDestroyShaderModule( Vk.Device, specialized[i], null );
+			}
+		}
 		return pipeline;
 	}
 

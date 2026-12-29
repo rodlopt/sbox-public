@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 [assembly: TasksPersistOnContextReset]
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
 [assembly: InternalsVisibleTo( "Sandbox.AppSystem" )]
+[assembly: InternalsVisibleTo( "Sandbox.Portable" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.Unit" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.NetSim" )]

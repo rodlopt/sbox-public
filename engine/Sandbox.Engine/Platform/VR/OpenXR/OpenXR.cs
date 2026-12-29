@@ -100,7 +100,9 @@ internal enum XrStructureType
 	ActionSpaceCreateInfo = 38,
 	DebugUtilsMessengerCallbackDataExt = 1000019001,
 	DebugUtilsMessengerCreateInfoExt = 1000019002,
+	InstanceCreateInfoAndroidKhr = 1000008000,
 	GraphicsBindingVulkanKhr = 1000025000,
+	LoaderInitInfoAndroidKhr = 1000089000,
 	SwapchainImageVulkanKhr = 1000025001,
 	GraphicsRequirementsVulkanKhr = 1000025002,
 	HandTrackerCreateInfoExt = 1000051001,
@@ -235,6 +237,31 @@ internal unsafe struct XrInstanceCreateInfo
 	public byte** enabledExtensionNames;
 
 	public XrInstanceCreateInfo() { }
+}
+
+/// <summary>
+/// What the loader needs before anything else is called on Android, to find the runtime.
+/// </summary>
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct XrLoaderInitInfoAndroidKHR
+{
+	public XrStructureType type = XrStructureType.LoaderInitInfoAndroidKhr;
+	public void* next;
+	public nint applicationVM;
+	public nint applicationContext;
+
+	public XrLoaderInitInfoAndroidKHR() { }
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct XrInstanceCreateInfoAndroidKHR
+{
+	public XrStructureType type = XrStructureType.InstanceCreateInfoAndroidKhr;
+	public void* next;
+	public nint applicationVM;
+	public nint applicationActivity;
+
+	public XrInstanceCreateInfoAndroidKHR() { }
 }
 
 [StructLayout( LayoutKind.Sequential )]

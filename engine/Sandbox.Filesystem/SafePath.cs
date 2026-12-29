@@ -46,7 +46,7 @@ internal static class SafePath
 
 		var fullRoot = Path.TrimEndingDirectorySeparator( Path.GetFullPath( root ) ) + Path.DirectorySeparatorChar;
 		var fullPath = Path.GetFullPath( path );
-		var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+		var comparison = OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
 		return fullPath.StartsWith( fullRoot, comparison );
 	}

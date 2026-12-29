@@ -6,6 +6,7 @@ global using static Sandbox.Internal.GlobalGameNamespace;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo( "Sandbox.AppSystem" )]
+[assembly: InternalsVisibleTo( "Sandbox.Portable" )]
 [assembly: TypeForwardedTo( typeof( Sandbox.WorkshopChangeNote ) )]
 [assembly: TypeForwardedTo( typeof( Sandbox.WorkshopChangeNotes ) )]
 

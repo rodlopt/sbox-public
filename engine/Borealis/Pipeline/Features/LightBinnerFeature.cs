@@ -18,6 +18,12 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 	const int ClusterCount = ClusterCountX * ClusterCountY * ClusterCountZ;
 	const int MaxLightsPerCluster = 64;
 
+	readonly bool cullOnCpu = CullLightsOnCpu;
+	int gridX => cullOnCpu ? CpuClusterCountX : ClusterCountX;
+	int gridY => cullOnCpu ? CpuClusterCountY : ClusterCountY;
+	int gridZ => cullOnCpu ? CpuClusterCountZ : ClusterCountZ;
+	int gridClusters => gridX * gridY * gridZ;
+
 	/// <summary>
 	/// Native's <c>kMaxEnvMaps</c>, and the envmap slots per cluster the engine's <c>ClusteredCullingLayer</c> gives.
 	/// </summary>
@@ -27,6 +33,8 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 	static readonly StringToken LightBufferName = new( "BinnedLightBufferV2" );
 	static readonly StringToken NoBakedLightShadowsName = new( "NoBakedLightShadows" );
 	static readonly StringToken NoClusteredLightShadowsName = new( "NoClusteredLightShadows" );
+	static readonly StringToken NoClusteredLightsName = new( "NoClusteredLights" );
+	bool hadClusteredLights;
 	static readonly StringToken EnvMapBufferName = new( "BinnedEnvMapBuffer" );
 	static readonly StringToken ClusterConstantsName = new( "ClusteredLightingConstants" );
 
@@ -274,12 +282,22 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		attributes.Set( NoBakedLightShadowsName, BakedLightsShadowed() ? 0 : 1 );
 		attributes.Set( NoClusteredLightShadowsName, ClusteredLightsShadowed() ? 0 : 1 );
 
+		// Mobile shaders leave the whole loop out until there's a light. After that they keep it, so lights that come and go
+		// don't switch every surface's pipeline
+		hadClusteredLights |= DynamicCount > 0;
+		attributes.Set( NoClusteredLightsName, hadClusteredLights ? 0 : 1 );
+
 		ResolveCubemaps();
 
 		PackDecals();
 
+		// Z slices are logarithmic between the view's near and far planes, as ClusteredCullingLayer does
+		var near = MathF.Max( view.ZNear, 0.0001f );
+		var far = MathF.Max( view.ZFar, near + 0.01f );
+
 		// The uploads write separate buffers and have no intervening readers.
 		GpuBuffer lightBuffer, envMapBuffer, decalBuffer, decalExtraBuffer;
+		(GpuBuffer Counts, GpuBuffer Indices) clusters = (clusterCounts, clusterIndices);
 		context.BeginBufferUploadBatch();
 		try
 		{
@@ -287,6 +305,7 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 			envMapBuffer = envMapRing.Upload( context, envMaps.AsSpan( 0, EnvMapCount ) );
 			decalBuffer = decalRing.Upload( context, decals.AsSpan( 0, DecalCount ) );
 			decalExtraBuffer = decalExtraRing.Upload( context, decalExtras.AsSpan( 0, decalExtraWords ) );
+			if ( cullOnCpu ) clusters = CullOnCpu( context, view, near, far );
 		}
 		finally
 		{
@@ -297,21 +316,18 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		attributes.Set( EnvMapBufferName, envMapBuffer );
 		attributes.Set( DecalBufferName, decalBuffer );
 		attributes.Set( DecalExtraBufferName, decalExtraBuffer );
-		attributes.Set( "ClusterItemCounts", clusterCounts );
-		attributes.Set( "ClusterItemIndices", clusterIndices );
+		attributes.Set( "ClusterItemCounts", clusters.Counts );
+		attributes.Set( "ClusterItemIndices", clusters.Indices );
 
-		// Z slices are logarithmic between the view's near and far planes, as ClusteredCullingLayer does
-		var near = MathF.Max( view.ZNear, 0.0001f );
-		var far = MathF.Max( view.ZFar, near + 0.01f );
-		var logScale = ClusterCountZ / MathF.Log( far / near );
+		var logScale = gridZ / MathF.Log( far / near );
 		var width = MathF.Max( view.Viewport.Width, 1 );
 		var height = MathF.Max( view.Viewport.Height, 1 );
 
 		context.SetConstants( ClusterConstantsName, new ClusterConstants
 		{
-			Counts = new( ClusterCountX, ClusterCountY, ClusterCountZ, ClusterCount ),
+			Counts = new( gridX, gridY, gridZ, gridClusters ),
 			// InvCounts.w carries PrimarySunIndexed (sbox/light_binner.slangh).
-			InvCounts = new( 1.0f / ClusterCountX, 1.0f / ClusterCountY, 1.0f / ClusterCountZ, SunIndexed ? 1 : 0 ),
+			InvCounts = new( 1.0f / gridX, 1.0f / gridY, 1.0f / gridZ, SunIndexed ? 1 : 0 ),
 			ZParams = new( logScale, -MathF.Log( near ) * logScale, near, far ),
 			ScreenParams = new( width, height, 1.0f / width, 1.0f / height ),
 
@@ -320,8 +336,11 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		} );
 
 		// An execution dependency suffices before overwriting cluster data read by the previous frame.
-		foreach ( var buffer in ClusterBuffers() )
-			context.BufferBarrier( buffer, ClusterReaders, 0, GpuStage.ComputeShader, GpuAccess.ShaderWrite );
+		if ( !cullOnCpu )
+		{
+			foreach ( var buffer in ClusterBuffers() )
+				context.BufferBarrier( buffer, ClusterReaders, 0, GpuStage.ComputeShader, GpuAccess.ShaderWrite );
+		}
 
 		context.BufferBarrier( lightBuffer, GpuStage.Transfer, GpuAccess.TransferWrite, ClusterReaders, GpuAccess.ShaderRead );
 		context.BufferBarrier( envMapBuffer, GpuStage.Transfer, GpuAccess.TransferWrite, ClusterReaders, GpuAccess.ShaderRead );
@@ -332,6 +351,13 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 
 		// Publish the environment, shadow and lighting bindings before cluster culling reads them.
 		context.WriteViewSet();
+
+		if ( cullOnCpu )
+		{
+			context.BufferBarrier( clusters.Counts, GpuStage.Transfer, GpuAccess.TransferWrite, ClusterReaders, GpuAccess.ShaderRead );
+			context.BufferBarrier( clusters.Indices, GpuStage.Transfer, GpuAccess.TransferWrite, ClusterReaders, GpuAccess.ShaderRead );
+			return;
+		}
 
 		// Grouped culling uses one thread per cluster. Each 4x4x4 workgroup spans two mask words.
 		var scope = context.BeginGpuScope( "Light binning" );
@@ -357,6 +383,8 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 
 	void EnsureResources()
 	{
+		if ( cullOnCpu ) return;
+
 		cullingShader ??= RenderHost.Current.Device.MaterialFromShader( "shaders/passes/lighting/clustered_light_culling_cs.shader" );
 
 		clusterCounts ??= new GpuBuffer<uint>( ClusterCount * 3, GpuBuffer.UsageFlags.Structured, "Borealis ClusterItemCounts" );
@@ -372,6 +400,13 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 	/// </summary>
 	void SizeClusterIndices()
 	{
+		if ( cullOnCpu )
+		{
+			lightCapacity = ClusterCapacity( DynamicCount, CpuMaxLightsPerCluster );
+			envMapCapacity = decalCapacity = 0;
+			return;
+		}
+
 		lightCapacity = ClusterCapacity( DynamicCount, MaxLightsPerCluster );
 		envMapCapacity = ClusterCapacity( EnvMapCount, MaxEnvMapsPerCluster );
 		decalCapacity = ClusterCapacity( DecalCount, MaxDecalsPerCluster );
@@ -395,6 +430,8 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		decalExtraRing.Dispose();
 		clusterCounts?.Dispose();
 		clusterIndices?.Dispose();
+		cpuCountRing.Dispose();
+		cpuIndexRing.Dispose();
 		clusterCounts = clusterIndices = null;
 		clusterBuffers = null;
 	}

@@ -88,6 +88,9 @@ public sealed partial class FolderWatcher : IDisposable
 		if ( string.IsNullOrEmpty( path ) )
 			throw new InvalidOperationException( "FolderWatcher needs a Path before it can be enabled" );
 
+		// Nothing changes the files in an app's package
+		if ( OperatingSystem.IsAndroid() ) return;
+
 		if ( OperatingSystem.IsLinux() )
 		{
 			StartLinux();

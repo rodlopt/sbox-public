@@ -176,7 +176,7 @@ internal sealed class BorealisScene : IDisposable
 	/// A box of <paramref name="size"/> centred on its origin, counter-clockwise from outside. Each face's uvs span 0..1,
 	/// or its size times <paramref name="uvScale"/> when that's given.
 	/// </summary>
-	static RenderMesh Box( BackendDevice device, Vector3 size, GpuMaterial material, string name, float uvScale = 0 )
+	internal static RenderMesh Box( BackendDevice device, Vector3 size, GpuMaterial material, string name, float uvScale = 0 )
 	{
 		Vector3[] normals = [Vector3.Forward, Vector3.Backward, Vector3.Left, Vector3.Right, Vector3.Up, Vector3.Down];
 		var vertices = new List<MeshVertex>();
@@ -202,7 +202,7 @@ internal sealed class BorealisScene : IDisposable
 	}
 
 	/// <summary>A UV sphere, counter-clockwise from outside.</summary>
-	static RenderMesh Sphere( BackendDevice device, float radius, GpuMaterial material, string name )
+	internal static RenderMesh Sphere( BackendDevice device, float radius, GpuMaterial material, string name )
 	{
 		const int rings = 16, segments = 24;
 		var vertices = new List<MeshVertex>();

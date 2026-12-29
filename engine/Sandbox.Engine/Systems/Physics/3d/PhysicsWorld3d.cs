@@ -6,7 +6,7 @@ namespace Sandbox;
 /// <summary>
 /// 3D physics world backed by a native Box3D/Source 2 <see cref="IPhysicsWorld"/> handle.
 /// </summary>
-internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
+internal sealed partial class PhysicsWorld3d : PhysicsWorld3dBase, IHandle
 {
 	static readonly ProfileScope CpuStep = new( "Physics3D.Step" );
 
@@ -84,13 +84,6 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 		TriggerBegin,
 		TriggerEnd,
 	}
-
-	internal Action<Collision> OnIntersectionStart { get; set; }
-	internal Action<Collision> OnIntersectionHit { get; set; }
-	internal Action<CollisionStop> OnIntersectionEnd { get; set; }
-	internal Action<Collision> OnIntersectionUpdate { get; set; }
-	internal Action<PhysicsBody> OnBodyOutOfBounds { get; set; }
-	internal Action<PhysicsBody> OnBodyFellAsleep { get; set; }
 
 	PhysicsBody _cachedWorldBody;
 

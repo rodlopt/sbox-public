@@ -19,11 +19,12 @@ internal static class Capture
 		var info = device.InfoOf( texture );
 		var data = Read( device, texture, layout );
 		var pixels = new byte[info.Width * info.Height * 4];
-		if ( info.Format == Format.RGBA16Float )
+		if ( info.Format is Format.RGBA16Float or Format.RG11B10Float )
 		{
+			var small = info.Format == Format.RG11B10Float;
 			for ( int i = 0; i < pixels.Length; i++ )
 			{
-				var linear = (float)BitConverter.ToHalf( data, i * 2 );
+				var linear = !small ? (float)BitConverter.ToHalf( data, i * 2 ) : (i & 3) == 3 ? 1 : Unpack( BitConverter.ToUInt32( data, i & ~3 ), i & 3 );
 				var encoded = (i & 3) == 3 ? 1 : linear <= 0.0031308f ? linear * 12.92f : 1.055f * MathF.Pow( linear, 1 / 2.4f ) - 0.055f;
 				pixels[i] = (byte)Math.Clamp( encoded * 255 + 0.5f, 0, 255 );
 			}
@@ -56,6 +57,16 @@ internal static class Capture
 		var data = device.Map( buffer ).ToArray();
 		device.Destroy( buffer );
 		return data;
+	}
+
+	/// <summary>
+	/// A channel of an RG11B10 float pixel: five bits of exponent over six of fraction, or five for blue.
+	/// </summary>
+	public static float Unpack( uint pixel, int channel )
+	{
+		var bits = channel == 2 ? pixel >> 22 << 1 : pixel >> (channel * 11) & 0x7ff;
+		var (exponent, fraction) = ((int)(bits >> 6), (bits & 63) / 64f);
+		return exponent == 0 ? MathF.ScaleB( fraction, -14 ) : MathF.ScaleB( 1 + fraction, exponent - 15 );
 	}
 
 	/// <summary>RGBA8 pixels as a PNG file.</summary>

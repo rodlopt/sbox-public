@@ -25,6 +25,8 @@ partial class Model
 	internal ModelFile ReadRenderModel( Func<string, byte[]> external )
 	{
 		var meshes = BuilderMeshes;
+		if ( meshes is not null && RuntimeModels.Maker is { } make ) return make( this );
+
 		if ( meshes is not null )
 		{
 			var metadata = new VmdlWriter( this ) { WritePhysics = false, WriteMeshBuffers = false }.Write();
@@ -37,6 +39,17 @@ partial class Model
 	}
 
 	byte[] SaveMeshesToVmdl() => new VmdlWriter( this ) { WritePhysics = false }.Write();
+}
+
+/// <summary>
+/// Apart from <see cref="Model"/>, whose static models load with the first use of it.
+/// </summary>
+static class RuntimeModels
+{
+	/// <summary>
+	/// Makes the renderer's model of one built in code, where there's no engine2 to write it as a file first.
+	/// </summary>
+	public static Func<Model, ModelFile> Maker { get; set; }
 }
 
 sealed class VmdlWriter

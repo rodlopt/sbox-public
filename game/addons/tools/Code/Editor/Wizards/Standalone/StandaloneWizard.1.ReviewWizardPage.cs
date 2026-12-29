@@ -34,6 +34,16 @@ partial class StandaloneWizard
 		/// </summary>
 		internal const string IconCookie = "Standalone.Icon";
 		internal const string StartupImageCookie = "Standalone.StartupImage";
+		internal const string PlatformCookie = "Standalone.Platform";
+		internal const string OrientationCookie = "Standalone.AndroidOrientation";
+		internal const string MicrophoneCookie = "Standalone.AndroidMicrophone";
+
+		/// <summary>
+		/// Where Rinten is on this machine, so it's the editor's rather than the project's.
+		/// </summary>
+		internal const string RintenCookie = "Standalone.RintenPath";
+
+		Widget AndroidGroup;
 
 		private List<Preset> GetPresets()
 		{
@@ -97,6 +107,10 @@ partial class StandaloneWizard
 								PublishConfig.TargetIcon = preset.Config.TargetIcon;
 								PublishConfig.StartupImage = preset.Config.StartupImage;
 								PublishConfig.AppId = preset.Config.AppId;
+								PublishConfig.Platform = preset.Config.Platform;
+								PublishConfig.RintenPath = preset.Config.RintenPath;
+								PublishConfig.AndroidOrientation = preset.Config.AndroidOrientation;
+								PublishConfig.AndroidMicrophone = preset.Config.AndroidMicrophone;
 								CreateLayout();
 							} );
 						}
@@ -220,6 +234,7 @@ partial class StandaloneWizard
 							var sheet = new ControlSheet();
 							sheet.Margin = new Margin( 0 );
 
+							sheet.AddProperty( PublishConfig, x => x.Platform );
 							sheet.AddProperty( PublishConfig, x => x.ExecutableName );
 							sheet.AddProperty( PublishConfig, x => x.TargetDir );
 
@@ -231,6 +246,24 @@ partial class StandaloneWizard
 					}
 				}
 
+				{
+					AndroidGroup = BodyLayout.Add( CreateGroup( "android", "Android" ) );
+
+					var sheet = new ControlSheet();
+					sheet.AddProperty( PublishConfig, x => x.RintenPath );
+					sheet.AddProperty( PublishConfig, x => x.AndroidOrientation );
+					sheet.AddProperty( PublishConfig, x => x.AndroidMicrophone );
+
+					AndroidGroup.Layout.Add( new InformationBox( """
+						s&box's engine doesn't run on Android. Your game is ported to <b>Rinten</b>, a fork of s&box that does, and built with that.
+						- Rinten's editor opens while it builds, leave it to close itself
+						- Your code has to compile against Rinten too. It measures in metres with Y up, so put different values in <b>#if RINTEN</b>
+						- Custom shaders, animation graphs and cloud assets might not make it across
+						- Test the apk on a phone, it won't match s&box exactly
+						""" ) );
+					AndroidGroup.Layout.Add( sheet );
+					AndroidGroup.Visible = PublishConfig.Platform == ExportPlatform.Android;
+				}
 
 				{
 					var basicLayout = BodyLayout.AddLayout( Layout.Row(), 1 );
@@ -293,6 +326,14 @@ partial class StandaloneWizard
 
 		public override void ChildValuesChanged( Widget source )
 		{
+			if ( AndroidGroup.IsValid() )
+				AndroidGroup.Visible = PublishConfig.Platform == ExportPlatform.Android;
+
+			ProjectCookie.Set( PlatformCookie, PublishConfig.Platform );
+			ProjectCookie.Set( OrientationCookie, PublishConfig.AndroidOrientation );
+			ProjectCookie.Set( MicrophoneCookie, PublishConfig.AndroidMicrophone );
+			EditorCookie.Set( RintenCookie, PublishConfig.RintenPath );
+
 			GetPackage();
 		}
 

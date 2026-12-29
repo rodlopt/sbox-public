@@ -6,23 +6,26 @@ namespace Borealis.Source2.Compression;
 
 /// <summary>
 /// Decodes meshoptimizer vertex and triangle index buffers (format versions 0 and 1) through the native
-/// <see cref="MeshoptLibrary"/>. Compiled models use these formats without index sequences or filters.
+/// <see cref="MeshoptLibrary"/>, or <see cref="MeshoptDecoder"/> where there's none. Compiled models use these formats without index sequences or filters.
 /// </summary>
 /// <remarks>
 /// The native library checks the encoded length but is built without assertions. Validate buffer sizes before calling it.
 /// </remarks>
 public static unsafe class Meshopt
 {
+	// Null without the library, when MeshoptDecoder does it
+	static IntPtr Export( string name ) => MeshoptLibrary.Available ? MeshoptLibrary.Export( name ) : IntPtr.Zero;
+
 	static readonly delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int > decodeVertexBuffer =
-		(delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int >)MeshoptLibrary.Export( "meshopt_decodeVertexBuffer" );
+		(delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int >)Export( "meshopt_decodeVertexBuffer" );
 
 	static readonly delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int > decodeIndexBuffer =
-		(delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int >)MeshoptLibrary.Export( "meshopt_decodeIndexBuffer" );
+		(delegate* unmanaged< byte*, nuint, nuint, byte*, nuint, int >)Export( "meshopt_decodeIndexBuffer" );
 
 	static readonly delegate* unmanaged< nuint, nuint, nuint > vertexBufferBound =
-		(delegate* unmanaged< nuint, nuint, nuint >)MeshoptLibrary.Export( "meshopt_encodeVertexBufferBound" );
+		(delegate* unmanaged< nuint, nuint, nuint >)Export( "meshopt_encodeVertexBufferBound" );
 	static readonly delegate* unmanaged< nuint, nuint, nuint > indexBufferBound =
-		(delegate* unmanaged< nuint, nuint, nuint >)MeshoptLibrary.Export( "meshopt_encodeIndexBufferBound" );
+		(delegate* unmanaged< nuint, nuint, nuint >)Export( "meshopt_encodeIndexBufferBound" );
 
 	internal static long EncodedBound( int count, int stride, bool index )
 	{
@@ -31,10 +34,11 @@ public static unsafe class Meshopt
 		{
 			if ( stride is not (2 or 4) || count % 3 != 0 ) throw new InvalidDataException( "Invalid meshopt index layout" );
 			// The descriptor has no vertex count. Allow the full index range of the declared width.
-			return (long)indexBufferBound( (nuint)count, stride == 2 ? 65536u : uint.MaxValue );
+			var vertices = stride == 2 ? 65536u : uint.MaxValue;
+			return indexBufferBound is null ? MeshoptDecoder.IndexBound( count, vertices ) : (long)indexBufferBound( (nuint)count, vertices );
 		}
 		if ( stride <= 0 || stride > 256 || stride % 4 != 0 ) throw new InvalidDataException( "Invalid meshopt vertex layout" );
-		return (long)vertexBufferBound( (nuint)count, (nuint)stride );
+		return vertexBufferBound is null ? MeshoptDecoder.VertexBound( count, stride ) : (long)vertexBufferBound( (nuint)count, (nuint)stride );
 	}
 
 	static readonly nint ZoneVertices = Marshal.StringToCoTaskMemUTF8( "Meshopt Decode Vertices" );
@@ -60,7 +64,7 @@ public static unsafe class Meshopt
 		profiler?.BeginZone( ZoneVertices, 0x40A0FFFF );
 		fixed ( byte* destination = output )
 		fixed ( byte* encoded = source )
-			result = decodeVertexBuffer( destination, (nuint)count, (nuint)stride, encoded, (nuint)source.Length );
+			result = decodeVertexBuffer is null ? MeshoptDecoder.DecodeVertices( output, count, stride, source ) : decodeVertexBuffer( destination, (nuint)count, (nuint)stride, encoded, (nuint)source.Length );
 		profiler?.EndZone();
 
 		if ( result != 0 ) throw Failed( "vertex", source[0], result );
@@ -83,7 +87,7 @@ public static unsafe class Meshopt
 		profiler?.BeginZone( ZoneIndices, 0x40A0FFFF );
 		fixed ( byte* destination = output )
 		fixed ( byte* encoded = source )
-			result = decodeIndexBuffer( destination, (nuint)count, (nuint)indexSize, encoded, (nuint)source.Length );
+			result = decodeIndexBuffer is null ? MeshoptDecoder.DecodeIndices( output, count, indexSize, source ) : decodeIndexBuffer( destination, (nuint)count, (nuint)indexSize, encoded, (nuint)source.Length );
 		profiler?.EndZone();
 
 		if ( result != 0 ) throw Failed( "index", source[0], result );

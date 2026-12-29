@@ -344,7 +344,7 @@ public sealed unsafe class CommandList
 			}
 
 			device.Counters?.ListEnded( this );
-			if ( rendering ) vk.vkCmdEndRendering( Handle );
+			if ( rendering ) EndScope();
 			vk.vkEndCommandBuffer( Handle );
 			rendering = recording = false;
 			ClearPendingBarriers();
@@ -556,8 +556,8 @@ public sealed unsafe class CommandList
 
 		var attachments = stackalloc VkRenderingAttachmentInfo[RenderingTargets.Max];
 		var info = targets.Info( attachments, flags );
-		vk.vkCmdBeginRendering( Handle, &info );
-		vk.vkCmdEndRendering( Handle );
+		BeginScope( &info );
+		EndScope();
 		scopes++;
 		if ( (flags & Bindings.Vk.RenderingResuming) != 0 ) resumed++;
 	}
@@ -1220,7 +1220,7 @@ public sealed unsafe class CommandList
 
 		if ( suspend ) SuspendedTargets.Set( attachments, colors.Length, hasDepth ? &depthAttachment : null, hasStencil, width, height );
 
-		vk.vkCmdBeginRendering( Handle, &info );
+		BeginScope( &info );
 		if ( clearCount != 0 )
 		{
 			var rect = new VkClearRect { rect = info.renderArea, layerCount = info.layerCount };
@@ -1234,6 +1234,18 @@ public sealed unsafe class CommandList
 
 		SetViewport( 0, 0, width, height );
 		SetScissor( 0, 0, (int)width, (int)height );
+	}
+
+	void BeginScope( VkRenderingInfo* info )
+	{
+		if ( device.RenderPasses is { } passes ) passes.Begin( Handle, info );
+		else vk.vkCmdBeginRendering( Handle, info );
+	}
+
+	void EndScope()
+	{
+		if ( device.RenderPasses is { } passes ) passes.End( Handle );
+		else vk.vkCmdEndRendering( Handle );
 	}
 
 	/// <summary>A carried scope loading before a clear or discard also needs that load to see preceding writes.</summary>
@@ -1287,7 +1299,7 @@ public sealed unsafe class CommandList
 	{
 		Recording();
 		if ( !rendering ) throw new InvalidOperationException( "Not rendering" );
-		vk.vkCmdEndRendering( Handle );
+		EndScope();
 		rendering = false;
 		suspended = suspending;
 		suspending = false;
@@ -1406,6 +1418,8 @@ public sealed unsafe class CommandList
 	/// <summary>Set the dynamic render state a graphics pipeline was made with, where it differs from what was set last.</summary>
 	void SetRenderState( ulong state )
 	{
+		if ( device.FixedRenderState ) return;
+
 		var changed = renderStateSet ? state ^ renderState : ulong.MaxValue;
 		renderState = state;
 		renderStateSet = true;
@@ -1662,6 +1676,7 @@ public sealed unsafe class CommandList
 	void BindRun( int bindPoint, ulong layout, int first, ReadOnlySpan<ulong> run, ReadOnlySpan<uint> offsets )
 	{
 		if ( run.IsEmpty ) return;
+		if ( device.Vulkan11 ) first = Vulkan11Shader.SetOf( first );
 		fixed ( ulong* descriptorSets = run )
 		fixed ( uint* dynamicOffsets = offsets )
 			vk.vkCmdBindDescriptorSets( Handle, bindPoint, layout, (uint)first, (uint)run.Length, descriptorSets, (uint)offsets.Length, dynamicOffsets );

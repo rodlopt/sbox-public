@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- The test scene's components, through the engine's code generator: without it OnUpdate and the rest are never called -->
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<AssemblyName>SceneTestGame</AssemblyName>
+		<RootNamespace>Sandbox</RootNamespace>
+		<OutputPath>bin</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+		<GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<LangVersion>15</LangVersion>
+		<NoWarn>$(NoWarn);1591;1701;1702</NoWarn>
+		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+		<Managed>$(MSBuildThisFileDirectory)../../../../game/bin/managed/</Managed>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Engine Include="$(Managed)Sandbox.Engine.dll;$(Managed)Sandbox.System.dll;$(Managed)Sandbox.UI.dll;$(Managed)Sandbox.Filesystem.dll;$(Managed)Sandbox.Reflection.dll;$(Managed)Sandbox.Graphics.dll" />
+		<Reference Include="@(Engine)" Private="false" />
+	</ItemGroup>
+
+	<Target Name="GenerateCode" BeforeTargets="CoreCompile">
+		<WriteLinesToFile File="obj/engine.rsp" Lines="@(Engine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+		<RemoveDir Directories="obj/.generated" />
+		<Exec Command="&quot;$(MSBuildThisFileDirectory)../../../Tools/CodeGen/bin/CodeGen.exe&quot; @obj/engine.rsp" StandardOutputImportance="low" />
+		<ItemGroup>
+			<Compile Include="obj/.generated/**/*.cs" Exclude="obj/.generated/obj/**/*.cs" />
+		</ItemGroup>
+	</Target>
+
+</Project>

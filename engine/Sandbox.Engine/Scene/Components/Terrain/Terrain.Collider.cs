@@ -97,27 +97,12 @@ public partial class Terrain
 			}
 		}
 
-		// Extract base texture IDs from the compact format
 		var surfaceMap = ArrayPool<byte>.Shared.Rent( controlMap.Length );
 		try
 		{
 			// The pool can return extra capacity; only initialized entries belong to the heightfield.
 			var materials = surfaceMap.AsSpan( 0, controlMap.Length );
-			for ( int i = 0; i < materials.Length; i++ )
-			{
-				var material = new CompactTerrainMaterial( controlMap[i] );
-
-				// If marked as a hole, use 255
-				if ( material.IsHole )
-				{
-					materials[i] = 255;
-				}
-				else
-				{
-					// Use the base texture ID
-					materials[i] = material.BaseTextureId;
-				}
-			}
+			GetColliderMaterials( controlMap, materials );
 
 			_shape = targetBody.AddHeightFieldShape( heightMap, materials, resolution, resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
 		}
@@ -131,10 +116,42 @@ public partial class Terrain
 			yield return _shape;
 	}
 
+	/// <summary>
+	/// Extract base texture IDs from the compact format, 255 for a hole.
+	/// </summary>
+	static void GetColliderMaterials( ReadOnlySpan<uint> controlMap, Span<byte> materials )
+	{
+		for ( int i = 0; i < materials.Length; i++ )
+		{
+			var material = new CompactTerrainMaterial( controlMap[i] );
+			materials[i] = material.IsHole ? (byte)255 : material.BaseTextureId;
+		}
+	}
+
+	/// <summary>
+	/// Box3D can't change a part of a heightfield, it gets a new one.
+	/// </summary>
+	void UpdateCollider( Box3DShape shape )
+	{
+		var storage = Storage;
+		if ( ColliderHeights( storage ) is not { } heights || storage.ControlMap is not { } controlMap || controlMap.Length != heights.Length )
+			return;
+
+		var materials = new byte[controlMap.Length];
+		GetColliderMaterials( controlMap, materials );
+		shape.UpdateHeightField( heights, materials, _shapeResolution, _shapeResolution, storage.TerrainSize / _shapeResolution, storage.TerrainHeight / ushort.MaxValue );
+	}
+
 	private unsafe void UpdateColliderHeights( int x, int y, int w, int h )
 	{
 		if ( !_shape.IsValid() )
 			return;
+
+		if ( _shape._shape is Box3DShape box3d )
+		{
+			UpdateCollider( box3d );
+			return;
+		}
 
 		if ( _shape?._shape is not PhysicsShape3d shape3d )
 			return;
@@ -164,6 +181,12 @@ public partial class Terrain
 	{
 		if ( !_shape.IsValid() )
 			return;
+
+		if ( _shape._shape is Box3DShape box3d )
+		{
+			UpdateCollider( box3d );
+			return;
+		}
 
 		if ( _shape?._shape is not PhysicsShape3d shape3d )
 			return;

@@ -102,6 +102,9 @@ internal struct ShaderRecord
 	/// <summary>Whether it discards (OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation), where that's looked for (<see cref="Device.LinksDiscardsOptimised"/>).</summary>
 	public bool Discards;
 	public bool SampleRateShading;
+
+	/// <summary>What <see cref="Module"/> was made from, where pipelines specialise it themselves (<see cref="DeviceOptions.SpecializeShader"/>).</summary>
+	public byte[] Code;
 }
 
 internal struct LayoutRecord
@@ -539,7 +542,7 @@ public sealed unsafe partial class Device
 	internal void RemoveExternalTexture( TextureHandle texture )
 	{
 		var record = Textures.Remove( texture.Index, texture.Generation );
-		if ( record.Attachments is { } attachments ) foreach ( var view in attachments.Views.Values ) Vk.vkDestroyImageView( Vk.Device, view, null );
+		if ( record.Attachments is { } attachments ) foreach ( var view in attachments.Views.Values ) DestroyImageView( view );
 	}
 
 	VkFormat ResolveFormat( Format format )
@@ -649,6 +652,7 @@ public sealed unsafe partial class Device
 			}
 
 			view = MakeView( record.Image, Bindings.Vk.ViewType2D, format, record.Aspect, (uint)mip, 1, (uint)layer, 1, usage );
+			RenderPasses?.Add( view, format, record.Info.Samples );
 			attachments.Views = new Dictionary<int, ulong>( views ) { [key] = view };
 			return view;
 		}
@@ -1072,13 +1076,18 @@ public sealed unsafe partial class Device
 			throw new ArgumentException( $"Shader {name} isn't SPIR-V" );
 
 		var hash = pipelineLibraries ? SpirvHash( spirv ) : 0;
+		var original = spirv;
+		if ( Vulkan11 ) spirv = Vulkan11Shader.Convert( spirv, name );
 		var module = AcquireShaderModule( hash, spirv, name );
+		var code = SpecializesShaders ? spirv.ToArray() : null;
+		spirv = original;
 		aftermath?.AddShader( spirv, name );
 
 		var (index, generation) = Shaders.Add( new ShaderRecord
 		{
 			Module = module,
 			Hash = hash,
+			Code = code,
 			Discards = LinksDiscardsOptimised && Discards( spirv ),
 			SampleRateShading = pipelineLibraries && UsesSampleRateShading( spirv )
 		} );
@@ -1226,12 +1235,20 @@ public sealed unsafe partial class Device
 			if ( PipelineStorageBufferProblem( own, StorageBuffersPerLayout, fixedStorageBuffers ) is { } problem ) throw new GpuException( $"A pipeline layout can't be made: {problem}" );
 
 			var setLayouts = stackalloc ulong[ShaderAbi.SetCount] { key.Sets.Item1, key.Sets.Item2, key.Sets.Item3, key.Sets.Item4, Bindless.SetLayout, Get( ViewSetLayout ).SetLayout };
+			var setCount = ShaderAbi.SetCount;
+			if ( Vulkan11 )
+			{
+				if ( setLayouts[2] != emptySetLayout || setLayouts[3] != emptySetLayout ) throw new GpuException( "A pipeline layout can't be made: a Vulkan 1.1 device has no room for sets 2 and 3" );
+				setCount = Vulkan11Shader.SetCount;
+				(setLayouts[2], setLayouts[3]) = (setLayouts[ShaderAbi.BindlessSet], setLayouts[ShaderAbi.ViewSet]);
+			}
+
 			var push = new VkPushConstantRange { stageFlags = key.PushStages, size = ShaderAbi.PushConstantSize };
 			var info = new VkPipelineLayoutCreateInfo
 			{
 				sType = VkStructureType.PipelineLayoutCreateInfo,
 				flags = key.Independent ? Bindings.Vk.PipelineLayoutIndependentSets : 0,
-				setLayoutCount = ShaderAbi.SetCount,
+				setLayoutCount = (uint)setCount,
 				pSetLayouts = setLayouts,
 				pushConstantRangeCount = 1,
 				pPushConstantRanges = &push,
@@ -1700,7 +1717,7 @@ public sealed unsafe partial class Device
 			case GarbageKind.Buffer: FreeBuffer( item.Buffer ); break;
 			case GarbageKind.Texture: FreeTexture( item.Texture ); break;
 			case GarbageKind.View: FreeView( item.View ); break;
-			case GarbageKind.ImageView: Vk.vkDestroyImageView( Vk.Device, item.View.View, null ); break;
+			case GarbageKind.ImageView: DestroyImageView( item.View.View ); break;
 		}
 	}
 
@@ -1790,10 +1807,10 @@ public sealed unsafe partial class Device
 	{
 		if ( record.BindlessIndex >= 0 ) Bindless.RemoveTexture( record.BindlessIndex );
 		if ( record.StorageIndex >= 0 ) Bindless.RemoveStorage( record.StorageIndex );
-		if ( record.Attachments is { } attachments ) foreach ( var view in attachments.Views.Values ) Vk.vkDestroyImageView( Vk.Device, view, null );
-		if ( record.SrgbView != record.View ) Vk.vkDestroyImageView( Vk.Device, record.SrgbView, null );
-		if ( record.View != 0 ) Vk.vkDestroyImageView( Vk.Device, record.View, null );
-		if ( record.StorageView != 0 ) Vk.vkDestroyImageView( Vk.Device, record.StorageView, null );
+		if ( record.Attachments is { } attachments ) foreach ( var view in attachments.Views.Values ) DestroyImageView( view );
+		if ( record.SrgbView != record.View ) DestroyImageView( record.SrgbView );
+		if ( record.View != 0 ) DestroyImageView( record.View );
+		if ( record.StorageView != 0 ) DestroyImageView( record.StorageView );
 		Vk.vkDestroyImage( Vk.Device, record.Image, null );
 		FreeMemory( record.Memory );
 	}
@@ -1819,7 +1836,7 @@ public sealed unsafe partial class Device
 	{
 		if ( record.BindlessIndex >= 0 ) Bindless.RemoveTexture( record.BindlessIndex );
 		if ( record.StorageIndex >= 0 ) Bindless.RemoveStorage( record.StorageIndex );
-		Vk.vkDestroyImageView( Vk.Device, record.View, null );
+		DestroyImageView( record.View );
 	}
 
 	/// <summary>Destroy a sampler once the GPU is done with it.</summary>
@@ -1943,7 +1960,7 @@ public sealed unsafe partial class Device
 		foreach ( var record in Shaders.All() ) ReleaseShaderModule( record );
 		foreach ( var record in Layouts.All() ) Vk.vkDestroyDescriptorSetLayout( Vk.Device, record.SetLayout, null );
 		foreach ( var record in Samplers.All() ) Vk.vkDestroySampler( Vk.Device, record.Sampler, null );
-		foreach ( var record in Views.All() ) Vk.vkDestroyImageView( Vk.Device, record.View, null );
+		foreach ( var record in Views.All() ) DestroyImageView( record.View );
 		foreach ( var record in Textures.All() )
 		{
 			if ( !record.External ) FreeTexture( record );

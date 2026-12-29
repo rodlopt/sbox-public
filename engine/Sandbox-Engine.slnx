@@ -55,6 +55,7 @@
     <Project Path="Sandbox.AppSystem/Sandbox.AppSystem.csproj" />
     <Project Path="Sandbox.GameInstance/Sandbox.GameInstance.csproj" />
     <Project Path="Sandbox.Menu/Sandbox.Menu.csproj" />
+    <Project Path="Sandbox.Portable/Sandbox.Portable.csproj" />
     <Project Path="Sandbox.Rendering/Sandbox.Rendering.csproj" />
     <Project Path="Sandbox.Navigation/Sandbox.Navigation.csproj" />
   </Folder>

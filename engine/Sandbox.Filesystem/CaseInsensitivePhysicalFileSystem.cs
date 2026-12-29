@@ -61,7 +61,7 @@ internal sealed class CaseInsensitivePhysicalFileSystem : WatchedPhysicalFileSys
 	/// </summary>
 	internal static string ResolveNativeCasing( string path )
 	{
-		if ( !OperatingSystem.IsLinux() )
+		if ( !OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() )
 			return path;
 
 		return _shared.Value.ResolvePathCasing( path );

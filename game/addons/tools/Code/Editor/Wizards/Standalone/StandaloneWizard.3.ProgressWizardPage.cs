@@ -103,7 +103,7 @@ partial class StandaloneWizard
 			{
 				LastProgress = progress;
 
-				ProgressLabel.Text = $"{progress.FilesDone} of {progress.FilesTotal} files processed";
+				ProgressLabel.Text = progress.FilesTotal > 0 ? $"{progress.FilesDone} of {progress.FilesTotal} files processed" : "";
 				CurrentOperationLabel.Text = progress.CurrentOperation;
 				PercentageLabel.Text = (progress.ProgressFraction * 100f).CeilToInt() + "%";
 
@@ -132,10 +132,13 @@ partial class StandaloneWizard
 				StepLabel.Text = "Done!";
 				CurrentOperationLabel.Text = "Completed Successfully - hit Next to continue";
 			}
-			catch
+			catch ( Exception e )
 			{
+				Log.Error( e, "Export failed" );
+
 				StepLabel.Text = "Export Failed";
-				CurrentOperationLabel.Text = "See the console for more info";
+				CurrentOperationLabel.WordWrap = true;
+				CurrentOperationLabel.Text = e.Message;
 			}
 			finally
 			{

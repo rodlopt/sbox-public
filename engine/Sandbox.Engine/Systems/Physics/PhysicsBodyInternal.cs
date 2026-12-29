@@ -775,7 +775,7 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 		Dirty();
 
-		if ( World is PhysicsWorld3d world3d && (wentOutOfBounds || fellAsleep) )
+		if ( World is PhysicsWorld3dBase world3d && (wentOutOfBounds || fellAsleep) )
 		{
 			using var cpu = CpuBodyEvents.Start();
 			if ( wentOutOfBounds )
@@ -785,6 +785,16 @@ internal abstract partial class PhysicsBodyInternal : IValid
 				world3d.OnBodyFellAsleep?.Invoke( Owner );
 		}
 	}
+
+	/// <summary>
+	/// What we're touching while we move, for the sounds that makes. Returns how many were written.
+	/// </summary>
+	internal virtual int GetScrapeContacts( Span<PhysicsBody3d.ScrapeContact> buffer ) => 0;
+
+	/// <summary>
+	/// The other body of a contact from <see cref="GetScrapeContacts"/>.
+	/// </summary>
+	internal virtual PhysicsBody GetScrapeBody( in PhysicsBody3d.ScrapeContact contact ) => null;
 
 	/// <summary>
 	/// When the physics world is run at a fixed timestep, getting the positions of bodies will not be smooth.

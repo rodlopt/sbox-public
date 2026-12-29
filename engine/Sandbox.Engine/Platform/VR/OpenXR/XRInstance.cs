@@ -18,6 +18,8 @@ internal sealed unsafe partial class XRInstance : IDisposable
 		"XR_EXT_hand_tracking",
 		"XR_EXT_hand_joints_motion_range",
 		"XR_EXT_hand_tracking_data_source",
+		"XR_FB_display_refresh_rate",
+		"XR_EXT_performance_settings",
 	];
 
 	internal nint Handle;
@@ -89,6 +91,9 @@ internal sealed unsafe partial class XRInstance : IDisposable
 
 	bool Initialize( string appName, string actionManifest, bool debug )
 	{
+		if ( OperatingSystem.IsAndroid() && !InitializeLoader() )
+			return false;
+
 		var extensions = GetEnabledExtensions( debug );
 		if ( extensions is null )
 			return false;
@@ -97,6 +102,10 @@ internal sealed unsafe partial class XRInstance : IDisposable
 		Write( createInfo.applicationInfo.applicationName, 128, appName );
 		createInfo.applicationInfo.applicationVersion = 1;
 		createInfo.applicationInfo.apiVersion = MakeVersion( 1, 0, 0 );
+
+		var android = new XrInstanceCreateInfoAndroidKHR { applicationVM = AndroidVirtualMachine, applicationActivity = AndroidActivity };
+		if ( OperatingSystem.IsAndroid() )
+			createInfo.next = &android;
 
 		// The names as C strings
 		var names = new nint[extensions.Count];
@@ -180,6 +189,10 @@ internal sealed unsafe partial class XRInstance : IDisposable
 		}
 
 		var enabled = new List<string> { "XR_KHR_vulkan_enable" };
+
+		if ( OperatingSystem.IsAndroid() )
+			enabled.Add( "XR_KHR_android_create_instance" );
+
 		enabled.AddRange( OptionalExtensions.Where( available.Contains ) );
 
 		if ( debug && available.Contains( "XR_EXT_debug_utils" ) )
@@ -188,7 +201,7 @@ internal sealed unsafe partial class XRInstance : IDisposable
 		return enabled;
 	}
 
-	nint GetProc( string name )
+	internal nint GetProc( string name )
 	{
 		nint function = 0;
 		return xrGetInstanceProcAddr( Handle, name, &function ) >= 0 ? function : 0;

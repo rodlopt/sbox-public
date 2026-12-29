@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -313,6 +314,14 @@ internal sealed unsafe class VkDeviceApi
 	public readonly delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint*, VkResult > vkAcquireNextImageKHR;
 	public readonly delegate* unmanaged< nint, VkPresentInfoKHR*, VkResult > vkQueuePresentKHR;
 
+	// Without dynamic rendering (Device.Vulkan11), instead of the two after them
+	public readonly delegate* unmanaged< nint, VkRenderPassCreateInfo2*, void*, ulong*, VkResult > vkCreateRenderPass2;
+	public readonly delegate* unmanaged< nint, ulong, void*, void > vkDestroyRenderPass;
+	public readonly delegate* unmanaged< nint, VkFramebufferCreateInfo*, void*, ulong*, VkResult > vkCreateFramebuffer;
+	public readonly delegate* unmanaged< nint, ulong, void*, void > vkDestroyFramebuffer;
+	public readonly delegate* unmanaged< nint, VkRenderPassBeginInfo*, int, void > vkCmdBeginRenderPass;
+	public readonly delegate* unmanaged< nint, void > vkCmdEndRenderPass;
+
 	public readonly delegate* unmanaged< nint, VkRenderingInfo*, void > vkCmdBeginRendering;
 	public readonly delegate* unmanaged< nint, void > vkCmdEndRendering;
 	public readonly delegate* unmanaged< nint, uint, VkClearAttachment*, uint, VkClearRect*, void > vkCmdClearAttachments;
@@ -382,12 +391,23 @@ internal sealed unsafe class VkDeviceApi
 	public delegate* unmanaged< nint, VkPipelineInfoKHR*, uint*, VkPipelineExecutablePropertiesKHR*, VkResult > vkGetPipelineExecutablePropertiesKHR;
 	public delegate* unmanaged< nint, VkPipelineExecutableInfoKHR*, uint*, VkPipelineExecutableStatisticKHR*, VkResult > vkGetPipelineExecutableStatisticsKHR;
 
-	public VkDeviceApi( VkInstanceApi instance, nint device )
+	/// <summary>What the functions Vulkan 1.2 and 1.3 took in were called in their extensions.</summary>
+	static readonly Dictionary<string, string> extensionNames = new[]
+	{
+		"vkQueueSubmit2KHR", "vkCmdPipelineBarrier2KHR", "vkCmdWriteTimestamp2KHR", "vkWaitSemaphoresKHR", "vkSignalSemaphoreKHR", "vkGetSemaphoreCounterValueKHR",
+		"vkCmdDrawIndirectCountKHR", "vkCmdDrawIndexedIndirectCountKHR", "vkGetBufferDeviceAddressKHR", "vkCreateRenderPass2KHR", "vkResetQueryPoolEXT",
+		"vkCmdSetCullModeEXT", "vkCmdSetFrontFaceEXT", "vkCmdSetDepthTestEnableEXT", "vkCmdSetDepthWriteEnableEXT", "vkCmdSetDepthCompareOpEXT",
+		"vkCmdSetStencilTestEnableEXT", "vkCmdSetStencilOpEXT", "vkCmdSetDepthBiasEnableEXT",
+	}.ToDictionary( x => x[..^3] );
+
+	/// <summary>Load a device's functions; with <paramref name="vulkan11"/>, those newer than Vulkan 1.1 from their extensions.</summary>
+	public VkDeviceApi( VkInstanceApi instance, nint device, bool vulkan11 = false )
 	{
 		Device = device;
 
 		nint Get( string name )
 		{
+			if ( vulkan11 && extensionNames.TryGetValue( name, out var extensionName ) ) name = extensionName;
 			Span<byte> utf8 = stackalloc byte[128];
 			var length = Encoding.UTF8.GetBytes( name, utf8 );
 			utf8[length] = 0;
@@ -399,6 +419,9 @@ internal sealed unsafe class VkDeviceApi
 			var proc = Get( name );
 			return proc != 0 ? proc : throw new GpuException( $"The Vulkan device has no {name}" );
 		}
+
+		// Vulkan 1.3 has these; without it they're null where the device lacks them, which its capabilities say
+		nint Need13( string name ) => vulkan11 ? Get( name ) : Need( name );
 
 		vkDestroyDevice = (delegate* unmanaged< nint, void*, void >)Need( "vkDestroyDevice" );
 		vkGetDeviceQueue = (delegate* unmanaged< nint, uint, uint, nint*, void >)Need( "vkGetDeviceQueue" );
@@ -468,7 +491,7 @@ internal sealed unsafe class VkDeviceApi
 		vkCreateQueryPool = (delegate* unmanaged< nint, VkQueryPoolCreateInfo*, void*, ulong*, VkResult >)Need( "vkCreateQueryPool" );
 		vkDestroyQueryPool = (delegate* unmanaged< nint, ulong, void*, void >)Need( "vkDestroyQueryPool" );
 		vkGetQueryPoolResults = (delegate* unmanaged< nint, ulong, uint, uint, nuint, void*, ulong, uint, VkResult >)Need( "vkGetQueryPoolResults" );
-		vkResetQueryPool = (delegate* unmanaged< nint, ulong, uint, uint, void >)Need( "vkResetQueryPool" );
+		vkResetQueryPool = (delegate* unmanaged< nint, ulong, uint, uint, void >)Need13( "vkResetQueryPool" );
 
 		vkCreateSwapchainKHR = (delegate* unmanaged< nint, VkSwapchainCreateInfoKHR*, void*, ulong*, VkResult >)Get( "vkCreateSwapchainKHR" );
 		vkDestroySwapchainKHR = (delegate* unmanaged< nint, ulong, void*, void >)Get( "vkDestroySwapchainKHR" );
@@ -476,8 +499,21 @@ internal sealed unsafe class VkDeviceApi
 		vkAcquireNextImageKHR = (delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint*, VkResult >)Get( "vkAcquireNextImageKHR" );
 		vkQueuePresentKHR = (delegate* unmanaged< nint, VkPresentInfoKHR*, VkResult >)Get( "vkQueuePresentKHR" );
 
-		vkCmdBeginRendering = (delegate* unmanaged< nint, VkRenderingInfo*, void >)Need( "vkCmdBeginRendering" );
-		vkCmdEndRendering = (delegate* unmanaged< nint, void >)Need( "vkCmdEndRendering" );
+		if ( vulkan11 )
+		{
+			vkCreateRenderPass2 = (delegate* unmanaged< nint, VkRenderPassCreateInfo2*, void*, ulong*, VkResult >)Need( "vkCreateRenderPass2" );
+			vkDestroyRenderPass = (delegate* unmanaged< nint, ulong, void*, void >)Need( "vkDestroyRenderPass" );
+			vkCreateFramebuffer = (delegate* unmanaged< nint, VkFramebufferCreateInfo*, void*, ulong*, VkResult >)Need( "vkCreateFramebuffer" );
+			vkDestroyFramebuffer = (delegate* unmanaged< nint, ulong, void*, void >)Need( "vkDestroyFramebuffer" );
+			vkCmdBeginRenderPass = (delegate* unmanaged< nint, VkRenderPassBeginInfo*, int, void >)Need( "vkCmdBeginRenderPass" );
+			vkCmdEndRenderPass = (delegate* unmanaged< nint, void >)Need( "vkCmdEndRenderPass" );
+		}
+		else
+		{
+			vkCmdBeginRendering = (delegate* unmanaged< nint, VkRenderingInfo*, void >)Need( "vkCmdBeginRendering" );
+			vkCmdEndRendering = (delegate* unmanaged< nint, void >)Need( "vkCmdEndRendering" );
+		}
+
 		vkCmdClearAttachments = (delegate* unmanaged< nint, uint, VkClearAttachment*, uint, VkClearRect*, void >)Need( "vkCmdClearAttachments" );
 		vkCmdPipelineBarrier2 = (delegate* unmanaged< nint, VkDependencyInfo*, void >)Need( "vkCmdPipelineBarrier2" );
 		vkCmdBindPipeline = (delegate* unmanaged< nint, int, ulong, void >)Need( "vkCmdBindPipeline" );
@@ -503,8 +539,8 @@ internal sealed unsafe class VkDeviceApi
 		vkCmdDrawIndexed = (delegate* unmanaged< nint, uint, uint, uint, int, uint, void >)Need( "vkCmdDrawIndexed" );
 		vkCmdDrawIndirect = (delegate* unmanaged< nint, ulong, ulong, uint, uint, void >)Need( "vkCmdDrawIndirect" );
 		vkCmdDrawIndexedIndirect = (delegate* unmanaged< nint, ulong, ulong, uint, uint, void >)Need( "vkCmdDrawIndexedIndirect" );
-		vkCmdDrawIndirectCount = (delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint, uint, void >)Need( "vkCmdDrawIndirectCount" );
-		vkCmdDrawIndexedIndirectCount = (delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint, uint, void >)Need( "vkCmdDrawIndexedIndirectCount" );
+		vkCmdDrawIndirectCount = (delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint, uint, void >)Need13( "vkCmdDrawIndirectCount" );
+		vkCmdDrawIndexedIndirectCount = (delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint, uint, void >)Need13( "vkCmdDrawIndexedIndirectCount" );
 		vkCmdDispatch = (delegate* unmanaged< nint, uint, uint, uint, void >)Need( "vkCmdDispatch" );
 		vkCmdDispatchIndirect = (delegate* unmanaged< nint, ulong, ulong, void >)Need( "vkCmdDispatchIndirect" );
 		vkCmdCopyBuffer = (delegate* unmanaged< nint, ulong, ulong, uint, VkBufferCopy*, void >)Need( "vkCmdCopyBuffer" );

@@ -1111,6 +1111,31 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	public bool HiZOcclusion { get; set; } = !HasSwitch( "-no-hiz-occlusion" );
 
 	/// <summary>
+	/// Don't write depth out to memory after a scope that cleared it and draws colour with it, which a tiled GPU would only do
+	/// for something to read it later. When something does, this turns itself off for the texture: that frame has the wrong
+	/// depth and the next is right.
+	/// </summary>
+	public bool DiscardsDepth { get; set; }
+
+	/// <summary>
+	/// Resolve a multisampled colour as the scope that cleared it ends, and don't write its samples out to memory, which a
+	/// tiled GPU can do inside its tiles. When something needs the samples after that, this turns itself off for the texture:
+	/// that frame is wrong and the next is right.
+	/// </summary>
+	public void ResolveWhileDrawing( GpuTexture color, GpuTexture resolved )
+	{
+		if ( color is not BackendTexture { Samples: > 1 } from || resolved is not BackendTexture { Samples: <= 1 } to || from.Size != to.Size || from.Format != to.Format )
+			throw new ArgumentException( "Only a multisampled colour resolves, into a texture of its size and format with one sample" );
+
+		from.ResolveTo = to;
+	}
+
+	/// <summary>
+	/// Whether <see cref="ResolveWhileDrawing"/> is still on for a texture.
+	/// </summary>
+	public static bool ResolvesWhileDrawing( GpuTexture color ) => color is BackendTexture { ResolveTo: not null };
+
+	/// <summary>
 	/// Diagnostics: every view that can goes two-phase every frame with <see cref="HiZOcclusion"/>, whether it pays or not
 	/// (<c>-hiz-always</c>).
 	/// </summary>

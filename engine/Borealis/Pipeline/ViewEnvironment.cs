@@ -143,6 +143,11 @@ internal sealed class ViewEnvironment : IDisposable
 		// Match CameraRenderer.Configure and native Add3DSkyboxLayers without mutating world lighting.
 		context.SetConstants( FogConstants.BufferName, (view?.Fog ?? default( FogSettings )).ToConstants( scale, space.OffsetZ, view?.Rotation.Forward ?? Vector3.Forward ) );
 
+		// Mobile shaders leave fog out of views without any. They have no volumetric fog
+		var viewFog = view?.Fog ?? default( FogSettings );
+		var anyFog = vr.GradientFogEnabled != 0 || vr.CubemapFogEnabled != 0 || viewFog.Enabled && viewFog.Weight > 0;
+		attributes.Set( NoFogName, anyFog ? 0 : 1 );
+
 		attributes.Set( FogSunColor, sun.Enabled ? (Vector3)sun.Color : Vector3.Zero );
 		attributes.Set( FogSunDirection, -(Vector3)sun.Direction );
 
@@ -211,6 +216,7 @@ internal sealed class ViewEnvironment : IDisposable
 
 	GpuTexture blackCube;
 	static readonly StringToken FogVolume = new( "FogVolume" );
+	static readonly StringToken NoFogName = new( "NoFog" );
 	static readonly StringToken VolumetricFogCombo = new( "D_ENABLE_VOLUMETRIC_FOG" );
 	static readonly StringToken QuarterResBloomInput = new( "QuarterResEffectsBloomInputTexture" );
 	static readonly StringToken SheetTexture = new( "SheetTexture" );

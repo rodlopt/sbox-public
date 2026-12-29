@@ -1,0 +1,36 @@
+# What the engine or its code asks for by name, which no content does. The packer adds what these name.
+cfg/**
+surfaces/**
+styles/**
+ui/**
+stringtokendatabase.txt
+
+# Shaders the renderer itself uses. The ones of materials come with them.
+shaders/error.shader
+shaders/depth_only.shader
+shaders/sky.shader
+shaders/sprite.shader
+shaders/line.shader
+shaders/unlit.shader
+shaders/passes/**
+shaders/postprocess/**
+shaders/sprite/**
+shaders/ui/**
+
+materials/default/**
+-materials/default/rope*
+-materials/default/cable*
+materials/dev/gray_grid_8*
+materials/dev/dev_measuregeneric01*
+materials/dev/dev_nonmetal_rough30*
+materials/dev/depth_only*
+materials/dev/skinning_cs.vmat
+materials/dev/reflectivity_30.vmat
+models/dev/error.vmdl
+models/dev/box.vmdl
+models/dev/sphere.vmdl
+models/dev/plane.vmdl
+
+# The icon fonts are 35 MB
+fonts/**
+-fonts/materialsymbols*

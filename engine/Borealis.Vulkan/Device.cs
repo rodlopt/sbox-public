@@ -170,7 +170,7 @@ public sealed unsafe partial class Device : IDisposable
 			pApplicationName = appName,
 			pEngineName = engineName,
 			engineVersion = 1,
-			apiVersion = Bindings.Vk.ApiVersion13,
+			apiVersion = options.ForceVulkan11 ? Bindings.Vk.ApiVersion11 : Bindings.Vk.ApiVersion13,
 		};
 
 		self = GCHandle.Alloc( this, GCHandleType.Weak );
@@ -260,7 +260,11 @@ public sealed unsafe partial class Device : IDisposable
 		try
 		{
 			rejectAdapters = options.RejectAdaptersForTests;
-			PhysicalDevice = ChooseAdapter( options.PreferredAdapter, options.RequiredPhysicalDevice, out var properties );
+			PhysicalDevice = ChooseAdapter( options, out var properties, out var vulkan11 );
+			Vulkan11 = vulkan11;
+			fixedRenderState = vulkan11 && !options.DynamicStateOnVulkan11;
+			specializeShader = options.SpecializeShader;
+			unoptimisedPipelines = options.UnoptimisedPipelines;
 			Limits = properties.limits;
 			maxGroups = (properties.limits.maxComputeWorkGroupCount[0], properties.limits.maxComputeWorkGroupCount[1], properties.limits.maxComputeWorkGroupCount[2]);
 			VkPhysicalDeviceMemoryProperties memory;
@@ -424,7 +428,7 @@ public sealed unsafe partial class Device : IDisposable
 	}
 
 	/// <summary>
-	/// Create a device. Throws <see cref="GpuException"/> if there's no Vulkan 1.3 GPU.
+	/// Create a device. Throws <see cref="GpuException"/> if there's no Vulkan 1.3 GPU (or 1.1: <see cref="DeviceOptions.AllowVulkan11"/>).
 	/// </summary>
 	public static Device Create( DeviceOptions options = null )
 	{
@@ -535,9 +539,11 @@ public sealed unsafe partial class Device : IDisposable
 		throw new GpuException( "vkEnumeratePhysicalDevices", VkResult.Incomplete );
 	}
 
-	nint ChooseAdapter( string preferred, Func<nint, nint> selectRequired, out VkPhysicalDeviceProperties chosen )
+	nint ChooseAdapter( DeviceOptions options, out VkPhysicalDeviceProperties chosen, out bool vulkan11 )
 	{
 		using var timing = Enter( "Choose Adapter" );
+		var (preferred, selectRequired) = (options.PreferredAdapter, options.RequiredPhysicalDevice);
+		vulkan11 = false;
 
 		var devices = EnumeratePhysicalDevices( Instance.Instance, Instance.vkEnumeratePhysicalDevices, message );
 
@@ -575,9 +581,11 @@ public sealed unsafe partial class Device : IDisposable
 				continue;
 			}
 
-			if ( properties.apiVersion < Bindings.Vk.ApiVersion13 || MissingFeatures( device ) is { Length: > 0 } )
+			var asVulkan11 = options.ForceVulkan11 || options.AllowVulkan11 && properties.apiVersion < Bindings.Vk.ApiVersion13;
+			var missing = asVulkan11 ? MissingOnVulkan11( device, properties.apiVersion )
+				: properties.apiVersion < Bindings.Vk.ApiVersion13 ? "Vulkan 1.3" : MissingFeatures( device );
+			if ( missing.Length > 0 )
 			{
-				var missing = properties.apiVersion < Bindings.Vk.ApiVersion13 ? "Vulkan 1.3" : MissingFeatures( device );
 				rejected.Append( $" {name}: no Vulkan 1.3 with dynamic rendering, synchronization2, timeline semaphores and descriptor indexing (missing {missing})." );
 				problems.Add( Problem( missing ) );
 				continue;
@@ -586,8 +594,9 @@ public sealed unsafe partial class Device : IDisposable
 			var indexing = new VkPhysicalDeviceDescriptorIndexingProperties { sType = VkStructureType.PhysicalDeviceDescriptorIndexingProperties };
 			var properties2 = new VkPhysicalDeviceProperties2 { sType = VkStructureType.PhysicalDeviceProperties2, pNext = &indexing };
 			Instance.vkGetPhysicalDeviceProperties2( device, &properties2 );
-			var limit = properties.limits.maxBoundDescriptorSets < ShaderAbi.SetCount
-				? $"maxBoundDescriptorSets {properties.limits.maxBoundDescriptorSets} < {ShaderAbi.SetCount}"
+			var setCount = asVulkan11 ? Vulkan11Shader.SetCount : ShaderAbi.SetCount;
+			var limit = properties.limits.maxBoundDescriptorSets < setCount
+				? $"maxBoundDescriptorSets {properties.limits.maxBoundDescriptorSets} < {setCount}"
 				: BindlessLimitProblem( indexing );
 			if ( limit is not null )
 			{
@@ -603,6 +612,7 @@ public sealed unsafe partial class Device : IDisposable
 				bestScore = score;
 				best = device;
 				chosen = properties;
+				vulkan11 = asVulkan11;
 			}
 		}
 
@@ -682,6 +692,13 @@ public sealed unsafe partial class Device : IDisposable
 
 		var missing = new List<string>();
 		if ( v13.values[VkPhysicalDeviceVulkan13Features.DynamicRendering] == 0 ) missing.Add( "dynamicRendering" );
+		AddMissing( missing, v12, v13 );
+		return string.Join( ", ", missing );
+	}
+
+	/// <summary>The features needed whatever a GPU's version is.</summary>
+	static void AddMissing( List<string> missing, VkPhysicalDeviceVulkan12Features v12, VkPhysicalDeviceVulkan13Features v13 )
+	{
 		if ( v13.values[VkPhysicalDeviceVulkan13Features.Synchronization2] == 0 ) missing.Add( "synchronization2" );
 		if ( v12.values[VkPhysicalDeviceVulkan12Features.TimelineSemaphore] == 0 ) missing.Add( "timelineSemaphore" );
 		if ( v12.values[VkPhysicalDeviceVulkan12Features.RuntimeDescriptorArray] == 0 ) missing.Add( "runtimeDescriptorArray" );
@@ -689,7 +706,6 @@ public sealed unsafe partial class Device : IDisposable
 		if ( v12.values[VkPhysicalDeviceVulkan12Features.DescriptorBindingSampledImageUpdateAfterBind] == 0 ) missing.Add( "descriptorBindingSampledImageUpdateAfterBind" );
 		if ( v12.values[VkPhysicalDeviceVulkan12Features.DescriptorBindingStorageImageUpdateAfterBind] == 0 ) missing.Add( "descriptorBindingStorageImageUpdateAfterBind" );
 		if ( v12.values[VkPhysicalDeviceVulkan12Features.DescriptorBindingUpdateUnusedWhilePending] == 0 ) missing.Add( "descriptorBindingUpdateUnusedWhilePending" );
-		return string.Join( ", ", missing );
 	}
 
 	VkDeviceApi CreateLogicalDevice( DeviceOptions options, bool surfaceCapabilities2, out Features enabled, out bool asyncCompute )
@@ -722,7 +738,8 @@ public sealed unsafe partial class Device : IDisposable
 		var s12 = new VkPhysicalDeviceVulkan12Features { sType = VkStructureType.PhysicalDeviceVulkan12Features, pNext = &s13 };
 		var s11 = new VkPhysicalDeviceVulkan11Features { sType = VkStructureType.PhysicalDeviceVulkan11Features, pNext = &s12 };
 		var supported = new VkPhysicalDeviceFeatures2 { sType = VkStructureType.PhysicalDeviceFeatures2, pNext = &s11 };
-		Instance.vkGetPhysicalDeviceFeatures2( PhysicalDevice, &supported );
+		if ( Vulkan11 ) ReadVulkan11Features( PhysicalDevice, deviceExtensions, &supported.features, s11.values, s12.values, s13.values );
+		else Instance.vkGetPhysicalDeviceFeatures2( PhysicalDevice, &supported );
 
 		var e13 = new VkPhysicalDeviceVulkan13Features { sType = VkStructureType.PhysicalDeviceVulkan13Features };
 		var e12 = new VkPhysicalDeviceVulkan12Features { sType = VkStructureType.PhysicalDeviceVulkan12Features, pNext = &e13 };
@@ -767,6 +784,7 @@ public sealed unsafe partial class Device : IDisposable
 		];
 
 		foreach ( var f in v13 ) e13.values[f] = s13.values[f];
+		if ( Vulkan11 ) e13.values[VkPhysicalDeviceVulkan13Features.ShaderTerminateInvocation] = s13.values[VkPhysicalDeviceVulkan13Features.ShaderTerminateInvocation];
 
 		enabled = new Features
 		{
@@ -910,7 +928,7 @@ public sealed unsafe partial class Device : IDisposable
 		if ( calibration is not null ) extensions.Add( calibration );
 
 		var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { sType = VkStructureType.PhysicalDeviceMeshShaderFeaturesExt };
-		if ( options.MeshShaders && deviceExtensions.Contains( "VK_EXT_mesh_shader" ) )
+		if ( options.MeshShaders && !Vulkan11 && deviceExtensions.Contains( "VK_EXT_mesh_shader" ) )
 		{
 			var supportedMesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { sType = VkStructureType.PhysicalDeviceMeshShaderFeaturesExt };
 			var query = new VkPhysicalDeviceFeatures2 { sType = VkStructureType.PhysicalDeviceFeatures2, pNext = &supportedMesh };
@@ -926,7 +944,7 @@ public sealed unsafe partial class Device : IDisposable
 		}
 
 		var library = new VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT { sType = VkStructureType.PhysicalDeviceGraphicsPipelineLibraryFeaturesExt };
-		if ( options.PipelineLibraries && deviceExtensions.Contains( "VK_EXT_graphics_pipeline_library" ) && deviceExtensions.Contains( "VK_KHR_pipeline_library" ) )
+		if ( options.PipelineLibraries && !Vulkan11 && deviceExtensions.Contains( "VK_EXT_graphics_pipeline_library" ) && deviceExtensions.Contains( "VK_KHR_pipeline_library" ) )
 		{
 			var supportedLibrary = new VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT { sType = VkStructureType.PhysicalDeviceGraphicsPipelineLibraryFeaturesExt };
 			var query = new VkPhysicalDeviceFeatures2 { sType = VkStructureType.PhysicalDeviceFeatures2, pNext = &supportedLibrary };
@@ -950,6 +968,10 @@ public sealed unsafe partial class Device : IDisposable
 			if ( !extensions.Contains( name ) ) extensions.Add( name );
 		}
 
+		// In place of the structs of Vulkan 1.1, 1.2 and 1.3; what other extensions chained after those stays
+		var extensionFeatures = stackalloc VkExtensionFeatures[vulkan11Features.Length];
+		if ( Vulkan11 ) features.pNext = EnableVulkan11Features( extensionFeatures, extensions, e11.values, e12.values, e13.values, e13.pNext );
+
 		using var strings = new NativeStrings();
 		var info = new VkDeviceCreateInfo
 		{
@@ -971,7 +993,7 @@ public sealed unsafe partial class Device : IDisposable
 		VkDeviceApi vk;
 		try
 		{
-			vk = new VkDeviceApi( Instance, device );
+			vk = new VkDeviceApi( Instance, device, Vulkan11 );
 		}
 		catch
 		{
@@ -980,6 +1002,7 @@ public sealed unsafe partial class Device : IDisposable
 			throw;
 		}
 
+		if ( Vulkan11 ) RenderPasses = new RenderPasses( vk, extensions.Contains( "VK_EXT_load_store_op_none" ) || extensions.Contains( "VK_QCOM_render_pass_store_ops" ) );
 		Presentation = extensions.Contains( "VK_KHR_swapchain" );
 		CanDisallowFullScreenExclusive = extensions.Contains( "VK_EXT_full_screen_exclusive" );
 		faultReports = extensions.Contains( "VK_EXT_device_fault" );
@@ -1365,6 +1388,7 @@ public sealed unsafe partial class Device : IDisposable
 		DestroyQueryPools();
 		CollectGarbage( force: true );
 		DestroyAllResources();
+		RenderPasses?.Dispose();
 		Bindless.Dispose();
 		SavePipelineCache();
 		PruneSpirv();

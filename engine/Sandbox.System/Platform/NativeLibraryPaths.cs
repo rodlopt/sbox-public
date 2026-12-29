@@ -8,6 +8,8 @@ internal static class NativeLibraryPaths
 		_ when OperatingSystem.IsWindows() => "bin/win64/",
 		_ when OperatingSystem.IsLinux() => "bin/linuxsteamrt64/",
 		_ when OperatingSystem.IsMacOS() => "bin/osxarm64/",
+		// An app's libraries are in its package, where the system finds them by name
+		_ when OperatingSystem.IsAndroid() => "bin/androidarm64/",
 		_ => throw new PlatformNotSupportedException()
 	};
 	internal static string Current { get; set; } = Default;

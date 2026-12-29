@@ -28,6 +28,7 @@ internal static partial class VRSystem
 	/// Whether the headset has tracked the eyes this session, so <see cref="LeftEye"/> and <see cref="RightEye"/> are real.
 	/// </summary>
 	static bool eyesTracked;
+	internal static bool EyesTracked => eyesTracked;
 
 	/// <summary>
 	/// The head the game placed this frame's cameras from (<see cref="VRInput.Head"/>), sampled at the frame's start from the
@@ -116,7 +117,8 @@ internal static partial class VRSystem
 		if ( session is not { FrameOpen: false } || Device is not { } device )
 			return;
 
-		device.Wait( lastFrameDrawn );
+		// A headset's own GPU takes most of a frame, which leaves no time to record the next one after it
+		if ( !Required ) device.Wait( lastFrameDrawn );
 
 		// Waits for the headset. Fails while the session isn't running
 		if ( !session.BeginFrame() )

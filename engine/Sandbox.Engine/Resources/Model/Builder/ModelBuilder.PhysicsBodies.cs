@@ -31,7 +31,7 @@ public sealed partial class ModelBuilder
 		return builder;
 	}
 
-	private CPhysBodyDescArray CreatePhysicsBodies()
+	internal CPhysBodyDescArray CreatePhysicsBodies()
 	{
 		if ( _bodies.Count == 0 )
 		{

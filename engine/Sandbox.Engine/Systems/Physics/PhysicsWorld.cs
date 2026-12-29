@@ -36,7 +36,7 @@ public sealed partial class PhysicsWorld : IValid
 	/// </summary>
 	public PhysicsWorld()
 	{
-		_world = new PhysicsWorld3d();
+		_world = PhysicsWorld3dBase.Create();
 		_world.SetOwner( this );
 	}
 

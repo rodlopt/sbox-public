@@ -17,6 +17,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
 [assembly: InternalsVisibleTo( "Sandbox.Menu" )]
 [assembly: InternalsVisibleTo( "Sandbox.AppSystem" )]
+[assembly: InternalsVisibleTo( "Sandbox.Portable" )]
 [assembly: InternalsVisibleTo( "ProjectBuild" )]
 [assembly: InternalsVisibleTo( "ShaderCompiler" )]
 [assembly: InternalsVisibleTo( "Sandbox.Mounting.Test" )]

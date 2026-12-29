@@ -58,6 +58,8 @@ internal enum VkStructureType
 	GraphicsPipelineCreateInfo = 28,
 	ComputePipelineCreateInfo = 29,
 	PipelineLayoutCreateInfo = 30,
+	FramebufferCreateInfo = 37,
+	RenderPassBeginInfo = 43,
 	SamplerCreateInfo = 31,
 	DescriptorSetLayoutCreateInfo = 32,
 	DescriptorPoolCreateInfo = 33,
@@ -91,6 +93,27 @@ internal enum VkStructureType
 	PhysicalDeviceDescriptorIndexingProperties = 1000161002,
 	PhysicalDeviceSubgroupProperties = 1000094000,
 	PhysicalDeviceDriverProperties = 1000196000,
+	PhysicalDeviceShaderDrawParametersFeatures = 1000063000,
+	PhysicalDeviceShaderFloat16Int8Features = 1000082000,
+	AttachmentDescription2 = 1000109000,
+	AttachmentReference2 = 1000109001,
+	SubpassDescription2 = 1000109002,
+	RenderPassCreateInfo2 = 1000109004,
+	PhysicalDeviceDescriptorIndexingFeatures = 1000161001,
+	SubpassDescriptionDepthStencilResolve = 1000199001,
+	PhysicalDeviceTimelineSemaphoreFeatures = 1000207000,
+	PhysicalDeviceVulkanMemoryModelFeatures = 1000211000,
+	PhysicalDeviceShaderTerminateInvocationFeatures = 1000215000,
+	PhysicalDeviceScalarBlockLayoutFeatures = 1000221000,
+	PhysicalDeviceSubgroupSizeControlFeatures = 1000225002,
+	PhysicalDeviceSeparateDepthStencilLayoutsFeatures = 1000241000,
+	PhysicalDeviceUniformBufferStandardLayoutFeatures = 1000253000,
+	PhysicalDeviceBufferDeviceAddressFeatures = 1000257000,
+	PhysicalDeviceHostQueryResetFeatures = 1000261000,
+	PhysicalDeviceExtendedDynamicStateFeaturesExt = 1000267000,
+	PhysicalDeviceShaderDemoteToHelperInvocationFeatures = 1000276000,
+	PhysicalDeviceSynchronization2Features = 1000314007,
+	PhysicalDeviceExtendedDynamicState2FeaturesExt = 1000377000,
 	SemaphoreTypeCreateInfo = 1000207002,
 	SemaphoreWaitInfo = 1000207004,
 	SemaphoreSignalInfo = 1000207005,
@@ -254,6 +277,7 @@ internal enum VkPresentMode
 internal static class Vk
 {
 	public const uint ApiVersion10 = 1u << 22;
+	public const uint ApiVersion11 = (1u << 22) | (1u << 12);
 	public const uint ApiVersion12 = (1u << 22) | (2u << 12);
 	public const uint ApiVersion13 = (1u << 22) | (3u << 12);
 	public const ulong WholeSize = ulong.MaxValue;
@@ -428,6 +452,7 @@ internal static class Vk
 	public const int DynamicDepthBiasEnable = 1000377002;
 
 	// VkPipelineCreateFlagBits, VkGraphicsPipelineLibraryFlagBitsEXT
+	public const uint PipelineCreateDisableOptimization = 0x1;
 	public const uint PipelineCreateLinkTimeOptimization = 0x400;
 	public const uint PipelineCreateLibrary = 0x800;
 	public const uint PipelineCreateRetainLinkTimeOptimizationInfo = 0x00800000;

@@ -664,12 +664,21 @@ internal sealed partial class FrameRecorder : IDisposable
 	}
 
 	/// <summary>
+	/// Record what draws into a view's colour together, on the main thread. A tiled GPU writes the picture to memory and reads
+	/// it back between one list and the next, which costs it more than recording on more threads saves.
+	/// </summary>
+	internal static bool WholePasses { get; set; }
+
+	/// <summary>
 	/// Split work by draw count, allowing splits within views. Empty work still clears its target;
 	/// segments containing custom objects stay on the main thread.
 	/// </summary>
 	void AddDrawSegments( RenderFrame frame, int from, int to, int maxSegments )
 	{
 		if ( from >= to ) return;
+
+		var whole = WholePasses && work[from].View is { IsShadow: false };
+		if ( whole ) maxSegments = 1;
 
 		var total = 0;
 		for ( int w = from; w < to; w++ )
@@ -678,7 +687,7 @@ internal sealed partial class FrameRecorder : IDisposable
 		var share = maxSegments <= 1 ? int.MaxValue : Math.Max( MinDrawsPerSplit, (total + maxSegments - 1) / maxSegments );
 		var firstSegment = segmentCount;
 		int segWork = from, segFirst = 0, taken = 0;
-		var onMain = false;
+		var onMain = whole;
 
 		for ( int w = from; w < to; w++ )
 		{
@@ -690,7 +699,7 @@ internal sealed partial class FrameRecorder : IDisposable
 			for ( int r = 0; r < runs; r++ )
 			{
 				// A run that must record on the main thread doesn't take worker runs before it there, nor the other way round
-				var runOnMain = mainRuns[work[w].DrawsFrom + r];
+				var runOnMain = whole || mainRuns[work[w].DrawsFrom + r];
 				if ( taken > 0 && runOnMain != onMain )
 				{
 					var lastWork = r > 0 ? w : w - 1;

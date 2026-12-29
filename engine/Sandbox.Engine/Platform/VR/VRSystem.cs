@@ -26,6 +26,13 @@ internal static partial class VRSystem
 	public static bool HasHeadset => instance is not null;
 	public static float WorldScale { get; set; } = 1.0f;
 
+	/// <summary>
+	/// Set by a host made for a headset, which draws nowhere else: VR is on without <c>-vr</c>, on any system.
+	/// </summary>
+	internal static bool Required { get; set; }
+
+	internal static XRSession Session => session;
+
 	static readonly Logger Log = OpenXR.XrLog;
 
 	static bool initialized;
@@ -42,20 +49,8 @@ internal static partial class VRSystem
 
 		initialized = true;
 
-		if ( Application.IsManagedOnly || !CommandLine.HasSwitch( "-vr" ) || CommandLine.HasSwitch( "-novr" ) )
+		if ( !Required && !WantsHeadset() )
 			return;
-
-		if ( Application.IsHeadless || !OperatingSystem.IsWindows() )
-			return;
-
-		if ( Application.IsStandalone && Standalone.Manifest?.IsVRProject != true )
-			return;
-
-		if ( !XRInstance.HasHeadset() )
-		{
-			Log.Info( "No headset found, VR is off" );
-			return;
-		}
 
 		instance = XRInstance.Create( "s&box", "cfg/fpxr/actions.json", CommandLine.HasSwitch( "-vrdebug" ) );
 		if ( instance is null )
@@ -66,6 +61,26 @@ internal static partial class VRSystem
 
 		State = States.Active;
 		Reset();
+	}
+
+	static bool WantsHeadset()
+	{
+		if ( Application.IsManagedOnly || !CommandLine.HasSwitch( "-vr" ) || CommandLine.HasSwitch( "-novr" ) )
+			return false;
+
+		if ( Application.IsHeadless || !OperatingSystem.IsWindows() )
+			return false;
+
+		if ( Application.IsStandalone && Standalone.Manifest?.IsVRProject != true )
+			return false;
+
+		if ( !XRInstance.HasHeadset() )
+		{
+			Log.Info( "No headset found, VR is off" );
+			return false;
+		}
+
+		return true;
 	}
 
 	/// <summary>
@@ -88,7 +103,7 @@ internal static partial class VRSystem
 		{
 			return create( requirements );
 		}
-		catch ( Borealis.Vulkan.GpuException e )
+		catch ( Borealis.Vulkan.GpuException e ) when ( !Required )
 		{
 			Log.Warning( $"The headset's GPU can't be used ({e.Message}), so VR is off" );
 			Shutdown();
@@ -176,6 +191,9 @@ internal static partial class VRSystem
 		}
 
 		RegisterSwapchainImages( device );
+
+		// A standalone headset runs at the clocks it was asked for, and a new one can start at 90 Hz or more
+		if ( MobileRendering.Enabled ) Log.Info( $"The headset: {session.RequestSpeed( MobileRendering.RefreshRate )}" );
 		return true;
 	}
 

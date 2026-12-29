@@ -150,7 +150,10 @@ public sealed class DeviceOptions
 	/// Use fast graphics pipeline libraries where supported. Disable with <c>-no-pipeline-library</c> or
 	/// <c>BOREALIS_PIPELINE_LIBRARY=0</c>.
 	/// </summary>
-	public bool PipelineLibraries { get; init; } = !Environment.GetCommandLineArgs().Contains( "-no-pipeline-library", StringComparer.OrdinalIgnoreCase )
+	public bool PipelineLibraries { get; init; } = PipelineLibrariesByDefault;
+
+	/// <summary>What <see cref="PipelineLibraries"/> is unless it's set.</summary>
+	public static bool PipelineLibrariesByDefault => !Environment.GetCommandLineArgs().Contains( "-no-pipeline-library", StringComparer.OrdinalIgnoreCase )
 		&& Environment.GetEnvironmentVariable( "BOREALIS_PIPELINE_LIBRARY" ) != "0";
 
 	/// <summary>
@@ -164,6 +167,32 @@ public sealed class DeviceOptions
 	/// <summary>Replay a shader's parts when it appears. Use a separate menu cache until
 	/// <see cref="Device.PrewarmRecordedShaders"/> loads the game cache and the remaining recorded shaders.</summary>
 	public bool DeferRecordedShaders { get; init; }
+
+	/// <summary>
+	/// Take GPUs with only Vulkan 1.1 or 1.2, if they have what's needed of 1.3 as extensions (<see cref="Device.Vulkan11"/>).
+	/// On by default on Android, where many can't be updated.
+	/// </summary>
+	public bool AllowVulkan11 { get; init; } = OperatingSystem.IsAndroid();
+
+	/// <summary>Use any GPU as a Vulkan 1.1 one, to test that on a newer one. Also <c>BOREALIS_VULKAN11=1</c>.</summary>
+	public bool ForceVulkan11 { get; init; } = Environment.GetEnvironmentVariable( "BOREALIS_VULKAN11" ) == "1";
+
+	/// <summary>
+	/// On a Vulkan 1.1 device, set culling, depth and stencil state in the command list as on newer ones, instead of building
+	/// it into each pipeline. Drivers that old have it as an extension few games used. Also <c>BOREALIS_DYNAMIC_STATE=1</c>.
+	/// </summary>
+	public bool DynamicStateOnVulkan11 { get; init; } = Environment.GetEnvironmentVariable( "BOREALIS_DYNAMIC_STATE" ) == "1";
+
+	/// <summary>
+	/// Optimise a graphics shader's SPIR-V for a pipeline's specialization constants before the driver gets it, for drivers
+	/// that take minutes over what the constants switch off. Returns null to leave it to the driver. When the driver fails to
+	/// make the pipeline it's called again, with the number of tries before, for something else to try: nothing gives up.
+	/// Called on the threads that make pipelines. Unused with <see cref="PipelineLibraries"/>, whose parts share their modules.
+	/// </summary>
+	public Func<byte[], SpecializationConstant[], int, byte[]> SpecializeShader { get; init; }
+
+	/// <summary>Ask the driver to compile pipelines quickly rather than well.</summary>
+	public bool UnoptimisedPipelines { get; init; }
 
 	/// <summary>Part of the adapter's name to prefer, or null for the first discrete GPU.</summary>
 	public string PreferredAdapter { get; init; }

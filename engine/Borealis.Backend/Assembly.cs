@@ -6,6 +6,8 @@ using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo( "Borealis.Vulkan.Test" )]
 [assembly: InternalsVisibleTo( "borealislab" )]
+[assembly: InternalsVisibleTo( "BorealisAndroid" )]
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Rendering" )]
+[assembly: InternalsVisibleTo( "Sandbox.Portable" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.Integration" )]

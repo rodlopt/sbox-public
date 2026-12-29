@@ -156,7 +156,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			GpuAssistedValidation = gpuAssisted || gpuAssistedDescriptors,
 			SynchronizationValidation = syncValidation,
 			GpuAssistedDescriptorChecks = gpuAssistedDescriptors,
-			Presentation = presentation,
+			Presentation = presentation && !MobileRendering.Enabled,
 			ProgressMarkers = markers,
 			PassProgressMarkers = passMarkers,
 			HangWatch = frames && Environment.GetEnvironmentVariable( "BOREALIS_HANGWATCH" ) != "0",
@@ -168,6 +168,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			InstanceExtensions = required?.InstanceExtensions,
 			DeviceExtensions = required?.DeviceExtensions,
 			RequiredPhysicalDevice = required?.PhysicalDevice,
+
+			// Its drivers make a whole pipeline of a shader cut down to what it uses faster than they link one
+			PipelineLibraries = !MobileRendering.Enabled && DeviceOptions.PipelineLibrariesByDefault,
+			SpecializeShader = MobileRendering.SpecializeShader,
 
 			CrashReporter = frames ? BorealisVulkanCrashReports.Instance : null,
 			GpuDiagnostics = gpuDiagnostics,

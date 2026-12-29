@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		A test: do Borealis and Box3D run on a phone? BorealisVulkanSample's scenes and a physics one in an Android activity,
+		with nothing of the engine. Box3D is built from its public source, native/README.md says how, as is the SPIR-V optimizer. Build the engine first: it takes the assemblies and compiled shaders from game/.
+		Directory.Build.props and .targets here are empty to keep out the desktop launchers' output folders and apphost.
+	-->
+
+	<PropertyGroup>
+		<TargetFramework>net11.0-android</TargetFramework>
+		<SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
+		<RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifiers>
+		<OutputType>Exe</OutputType>
+		<AssemblyName>BorealisAndroid</AssemblyName>
+		<RootNamespace>BorealisAndroid</RootNamespace>
+		<ApplicationId>com.sbox.borealistest</ApplicationId>
+		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<LangVersion>15</LangVersion>
+		<AndroidPackageFormat>apk</AndroidPackageFormat>
+		<!-- Shader and material code is found by reflection -->
+		<PublishTrimmed>false</PublishTrimmed>
+		<!-- CA2000: the views belong to Android once they are in the activity -->
+		<NoWarn>$(NoWarn);CA2000;XA0119;XA4211;XA1006</NoWarn>
+		<Game>$(MSBuildThisFileDirectory)../../../game/</Game>
+		<!-- org.khronos.openxr:openxr_loader_for_android on Maven Central -->
+		<OpenXrLoader Condition="'$(OpenXrLoader)' == ''">$(AndroidSdkDirectory)/../openxr-loader-1.1.65/openxr_loader_for_android-1.1.65.aar</OpenXrLoader>
+		<MobileShaders>$(Game).source2/mobile/game/core/shaders/</MobileShaders>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Reference Include="$(Game)bin/managed/Borealis.dll;$(Game)bin/managed/Borealis.*.dll" Exclude="$(Game)bin/managed/Borealis.Sdl.dll" />
+		<Reference Include="$(Game)bin/managed/Sandbox.System.dll;$(Game)bin/managed/Facepunch.ActionGraphs.dll;$(Game)bin/managed/Humanizer.dll;$(Game)bin/managed/Sentry.dll" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Compile Include="../BorealisVulkanSample/BorealisScene.cs;../BorealisVulkanSample/SampleScene.cs;../BorealisVulkanSample/Capture.cs" Link="Sample/%(Filename)%(Extension)" />
+		<EmbeddedResource Include="../BorealisVulkanSample/Shaders/*.spv" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
+	</ItemGroup>
+
+	<!-- s&amp;box's own OpenXR code, and its controller bindings -->
+	<ItemGroup>
+		<Compile Include="../../Sandbox.Engine/Platform/VR/OpenXR/*.cs" Link="Headset/OpenXR/%(Filename)%(Extension)" />
+		<AndroidLibrary Include="$(OpenXrLoader)" Bind="false" />
+		<AndroidAsset Include="$(Game)core/cfg/fpxr/*.json" Link="core/cfg/fpxr/%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<!-- What the scenes draw with, unpacked on the first run -->
+	<Import Project="Animation/Content.props" />
+	<ItemGroup>
+		<!-- Shaders/build.ps1 makes it -->
+		<AndroidAsset Include="$(MobileShaders)standard.shader_c;$(MobileShaders)skin.shader_c;$(MobileShaders)citizen_eye.shader_c" Link="core/shaders/%(Filename)%(Extension)" />
+		<AndroidAsset Include="$(MobileShaders)passes/frame/skinning_cs.shader_c" Link="core/shaders/passes/frame/skinning_cs.shader_c" />
+		<AndroidAsset Include="$(Game)core/shaders/error.shader_c;$(Game)core/shaders/depth_only.shader_c;$(Game)core/shaders/sky.shader_c" Link="core/shaders/%(RecursiveDir)%(Filename)%(Extension)" />
+		<AndroidAsset Include="$(Game)core/shaders/passes/**/*.shader_c" Exclude="$(Game)core/shaders/passes/frame/skinning_cs.shader_c" Link="core/shaders/passes/%(RecursiveDir)%(Filename)%(Extension)" />
+		<AndroidAsset Include="$(Game)core/shaders/postprocess/**/*.shader_c" Link="core/shaders/postprocess/%(RecursiveDir)%(Filename)%(Extension)" />
+		<AndroidAsset Include="$(Game)core/materials/default/**/*_c" Exclude="$(Game)core/materials/default/rope*;$(Game)core/materials/default/cable*" Link="core/materials/default/%(RecursiveDir)%(Filename)%(Extension)" />
+		<AndroidAsset Include="$(Game)core/materials/dev/gray_grid_8*_c;$(Game)core/materials/dev/dev_measuregeneric01*_c;$(Game)core/materials/dev/dev_nonmetal_rough30*_c;$(Game)core/materials/dev/depth_only*_c;$(Game)core/materials/dev/skinning_cs.vmat_c" Link="core/materials/dev/%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<Target Name="CheckMobileShaders" BeforeTargets="PrepareForBuild">
+		<Error Condition="!Exists( '$(OpenXrLoader)' )" Text="Download openxr_loader_for_android-1.1.65.aar from Maven Central (org.khronos.openxr) and pass its path as OpenXrLoader." />
+		<Error Condition="!Exists( '$(MobileShaders)standard.shader_c' ) Or !Exists( '$(MobileShaders)citizen_eye.shader_c' )" Text="Run Shaders/build.ps1 first: it compiles the shaders this packs." />
+	</Target>
+
+</Project>

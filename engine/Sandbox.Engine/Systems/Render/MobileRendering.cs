@@ -1,0 +1,73 @@
+using Borealis.Backend;
+
+namespace Sandbox;
+
+/// <summary>
+/// How the renderer is set up for the tiled GPU of a phone or a standalone headset, which a host turns on before
+/// <see cref="Graphics.Initialize"/>. Such a GPU loses more than it gains by GPU-driven drawing, a depth prepass and by
+/// writing to memory what only its tiles need.
+/// </summary>
+internal static class MobileRendering
+{
+	public static bool Enabled { get; set; }
+
+	/// <summary>
+	/// <see cref="Borealis.Vulkan.DeviceOptions.SpecializeShader"/>
+	/// </summary>
+	public static Func<byte[], Borealis.Vulkan.SpecializationConstant[], int, byte[]> SpecializeShader { get; set; }
+
+	/// <summary>
+	/// How much of the headset's own size its eyes are drawn at.
+	/// </summary>
+	public static float EyeScale { get; set; } = 1;
+
+	/// <summary>
+	/// What a headset's display is asked to run at, in Hz.
+	/// </summary>
+	public static float RefreshRate { get; set; } = 72;
+
+	/// <summary>
+	/// How many times a texture is sampled where a surface is seen at a slant, at most.
+	/// </summary>
+	public static int Anisotropy { get; set; } = 4;
+
+	/// <summary>
+	/// What a camera draws with before its post processing: half the bytes, and no alpha.
+	/// </summary>
+	public static Borealis.TextureFormat ColorFormat => Enabled ? Borealis.TextureFormat.R11G11B10F : Borealis.TextureFormat.RGBA16161616F;
+
+	/// <summary>
+	/// Set the device up, once it's made.
+	/// </summary>
+	public static void Apply( BackendDevice device )
+	{
+		if ( !Enabled ) return;
+
+		// Common shaders ahead of time are a second or two of a PC, and minutes of a phone. An interface's alone is half a megabyte
+		BackendDevice.QueuesLoadPipelines = false;
+
+		// Not the whole shader for every material first: it takes the driver longer, and nothing draws it for long
+		device.Surfaces.SpecializeInBackground = false;
+		device.Surfaces.SpecializeFeatures = true;
+		device.DiscardsDepth = true;
+		device.GpuDriven = false;
+		device.Gpu.SetAnisotropyLimit( Anisotropy );
+		Borealis.Features.LightBinnerFeature.CullLightsOnCpu = true;
+		Borealis.FrameRecorder.WholePasses = true;
+		Borealis.Shadows.ShadowReceiverMasks.Enabled = false;
+		Borealis.Shadows.ShadowMapper.FarCascadeCache = false;
+
+		// The shaders made for phones don't read the first two (Launcher/BorealisAndroid/Shaders). The rest go over the whole
+		// frame a few times, which is most of what such a GPU can do in a frame
+		Rendering.ScreenSpaceReflectionsPass.DownsampleRatio = 0;
+		AmbientOcclusion.UserQuality = 0;
+		Bloom.UserEnabled = false;
+		DepthOfField.Quality = 0;
+		MotionBlur.Quality = 0;
+		MotionBlur.UserScale = 0;
+
+		Rendering.ShadowMapper.MaxCascades = 2;
+		Rendering.ShadowMapper.MaxCascadeResolution = 1024;
+		Rendering.ShadowMapper.CascadeDistance = 2500;
+	}
+}

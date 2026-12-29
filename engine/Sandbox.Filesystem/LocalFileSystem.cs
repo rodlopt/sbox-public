@@ -18,7 +18,7 @@ internal class LocalFileSystem : BaseFileSystem
 		// on Linux we're going to have a case sensitive filesystem
 		// instead of fucking everything up everywhere and relying on people to nail case
 		// we wrap our highest filesystem and resolve it there
-		if ( OperatingSystem.IsLinux() )
+		if ( OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() )
 		{
 			Physical = new CaseInsensitivePhysicalFileSystem();
 		}

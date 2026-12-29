@@ -825,7 +825,8 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 		// Nothing to smooth; what it keeps stays for the next frame that draws
 		if ( FrameUniform ) return;
 
-		if ( !DisableAntiAliasing && !Graphics.IsCapture && RenderSettings.Instance.AntiAliasMode == AntiAliasMode.Cmaa2
+		// A tiled GPU smooths edges with samples, which it nearly has for free, and pays dearly for reading a whole frame back
+		if ( !MobileRendering.Enabled && !DisableAntiAliasing && !Graphics.IsCapture && RenderSettings.Instance.AntiAliasMode == AntiAliasMode.Cmaa2
 			&& Graphics.ToolsVisMode == (int)SceneCameraDebugMode.Normal )
 		{
 			_cmaa2Renderer.Value.Render();

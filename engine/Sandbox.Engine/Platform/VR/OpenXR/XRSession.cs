@@ -54,6 +54,17 @@ internal sealed unsafe partial class XRSession : IDisposable
 	readonly XrView[] locatedViews = [new XrView(), new XrView()];
 	readonly XrCompositionLayerProjectionView[] projectionViews = [new(), new()];
 
+	/// <summary>
+	/// When the open frame will be seen and how long the display shows each frame for, in nanoseconds.
+	/// </summary>
+	public long DisplayTime => displayTime;
+	public long DisplayPeriod { get; private set; }
+
+	/// <summary>
+	/// <see cref="DisplayTime"/> of the last frame if it had a picture, else 0.
+	/// </summary>
+	public long ShownTime { get; private set; }
+
 	bool shouldRender;
 	long displayTime;
 	int acquiredIndex;
@@ -292,6 +303,7 @@ internal sealed unsafe partial class XRSession : IDisposable
 			return false;
 
 		displayTime = frameState.predictedDisplayTime;
+		DisplayPeriod = frameState.predictedDisplayPeriod;
 
 		if ( !OnQueue( () =>
 		{
@@ -380,6 +392,7 @@ internal sealed unsafe partial class XRSession : IDisposable
 
 		var showImage = ShouldRender && imageReady;
 		FrameOpen = false;
+		ShownTime = showImage ? displayTime : 0;
 		Submit( showImage );
 	}
 
