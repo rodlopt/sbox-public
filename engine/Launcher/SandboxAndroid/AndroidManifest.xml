@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- What Meta has apps in a headset target -->
+	<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+	<!-- Playing with others: the last two keep Wi-Fi quick, and let what's sent to everyone on it through -->
+	<uses-permission android:name="android.permission.INTERNET" />
+	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+	<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+	<uses-permission android:name="android.permission.WAKE_LOCK" />
+	<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+	<!-- Talking to them. The player is asked when a game first wants to listen -->
+	<uses-permission android:name="android.permission.RECORD_AUDIO" />
+	<uses-feature android:name="android.hardware.microphone" android:required="false" />
+	<uses-feature android:name="android.hardware.vulkan.level" android:required="false" />
+	<uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false" />
+	<application android:label="@string/app_name" android:icon="@mipmap/icon" android:allowBackup="false" android:isGame="true">
+		<meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
+	</application>
+</manifest>

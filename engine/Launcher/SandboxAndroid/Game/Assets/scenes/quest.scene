@@ -1,8 +1,8 @@
 {
-  "__guid": "7a5a7024-8aa3-4b1b-bf87-c920cba6b261",
+  "__guid": "4f1703ea-d93e-4df4-9ad2-f7f4cb0830a2",
   "GameObjects": [
     {
-      "__guid": "03129296-cb4f-4051-b993-09d605136a0a",
+      "__guid": "bf9e17d2-0b21-4d71-b1a8-30c8dc481cbf",
       "__version": 2,
       "Flags": 0,
       "Name": "Camera",
@@ -19,7 +19,7 @@
       "Components": [
         {
           "__type": "Sandbox.CameraComponent",
-          "__guid": "26ecc347-c549-472b-8a25-546cbe62eba4",
+          "__guid": "a76108ed-88ba-47f5-81d5-a23515fbb516",
           "__enabled": true,
           "Flags": 0,
           "BackgroundColor": "0.35,0.5,0.7,1",
@@ -52,7 +52,7 @@
       "Children": []
     },
     {
-      "__guid": "403035bb-c707-4667-a8a5-7655578a93d3",
+      "__guid": "40ba2a89-69f5-4d5f-b3f8-021f59c11cea",
       "__version": 2,
       "Flags": 0,
       "Name": "Sun",
@@ -69,7 +69,7 @@
       "Components": [
         {
           "__type": "Sandbox.DirectionalLight",
-          "__guid": "027e0bf6-5a0b-4586-8113-3173760e5c74",
+          "__guid": "43e5b0a7-2d57-44e3-a83e-046050a4d60c",
           "__enabled": true,
           "Flags": 0,
           "__version": 1,
@@ -141,7 +141,7 @@
       "Children": []
     },
     {
-      "__guid": "57f5f4c5-743a-445a-9880-03bfa2981b8c",
+      "__guid": "b5262f03-cf5a-4e51-bc8d-db8f4ffbdc9d",
       "__version": 2,
       "Flags": 0,
       "Name": "Sky light",
@@ -158,7 +158,7 @@
       "Components": [
         {
           "__type": "Sandbox.AmbientLight",
-          "__guid": "3e687c08-2631-4ad0-a078-877a58ba9e7f",
+          "__guid": "eaf32d6e-d1fe-48fc-8d81-cf961c0395da",
           "__enabled": true,
           "Flags": 0,
           "Color": "0.2,0.24,0.3,1",
@@ -173,7 +173,7 @@
       "Children": []
     },
     {
-      "__guid": "2adc0e0f-0302-4ad0-8b78-2353045e78d3",
+      "__guid": "6fbc6d06-8d76-4f0c-ba0e-0bb1dae0926f",
       "__version": 2,
       "Flags": 0,
       "Name": "Floor",
@@ -190,7 +190,7 @@
       "Components": [
         {
           "__type": "Sandbox.MeshComponent",
-          "__guid": "25dd6bfe-3001-4a91-980f-d8d684fc75eb",
+          "__guid": "424edf53-d78f-41ee-b901-27889a8950a4",
           "__enabled": true,
           "Flags": 0,
           "ColliderFlags": 0,
@@ -233,7 +233,7 @@
       "Children": []
     },
     {
-      "__guid": "9784b06a-6bc6-425b-9ebb-893b83ce78f4",
+      "__guid": "9de31a31-d7a1-4656-a15c-fc2b439c395e",
       "__version": 2,
       "Flags": 0,
       "Name": "Crates",
@@ -250,7 +250,7 @@
       "Components": [
         {
           "__type": "Dropper",
-          "__guid": "e52835cc-9894-4ebe-ba5b-101fb20c1623",
+          "__guid": "026b4aa4-5993-4f60-9404-c327af165ad2",
           "__enabled": true,
           "Flags": 0,
           "Every": 8,
@@ -265,7 +265,7 @@
       ],
       "Children": [
         {
-          "__guid": "46b336bf-4163-4e8c-bf78-725aaf6d5333",
+          "__guid": "780f5584-d737-4a79-a7a0-206aabc07a64",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 1",
@@ -282,7 +282,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "be3fdbaa-5de9-4d19-8a64-c46e3b1b00e5",
+              "__guid": "9979457b-807b-4c52-8e7e-faada1d25c6e",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -306,11 +306,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.47059,0.47059,0.47059,1"
+              "Tint": "0.23529,0.23529,0.23529,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "ffb517ef-edcf-4260-ab0e-12167302c4b8",
+              "__guid": "350c2184-ca19-487c-9bc3-61c9def0940c",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -336,7 +336,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "bbac4091-e14f-4fd6-8ab9-3915ec732840",
+              "__guid": "a5ddbd09-f280-40db-8b84-2d0549875a81",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -374,7 +374,7 @@
           "Children": []
         },
         {
-          "__guid": "b8fb36d2-ba48-43dc-9cfb-0bead406430c",
+          "__guid": "f11cf01c-eabb-48f6-87b4-51c5f56e7886",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 2",
@@ -391,7 +391,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "7f2e0471-30f1-4b67-bd8c-2848147df511",
+              "__guid": "0d264305-3935-49df-bb69-8db1f7f24c50",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -415,11 +415,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.6549,0.79608,0.58431,1"
+              "Tint": "0.41961,0.56078,0.34902,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "cdc439a2-b546-4d6b-90d7-09522159277e",
+              "__guid": "89bf8213-14ec-442b-84cf-5f5c14e30773",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -445,7 +445,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "4d4538f3-4f4a-4f15-aeb7-a7cd3ec13a8c",
+              "__guid": "d6d52463-4ad8-4cbf-97ed-1596c6c2ba1b",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -483,7 +483,7 @@
           "Children": []
         },
         {
-          "__guid": "87a8c089-293c-46cf-a79e-6839b02c284f",
+          "__guid": "a73cfe25-d06d-429c-9644-4a2f85134340",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 3",
@@ -500,7 +500,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "f9a51420-69bf-4343-bf0e-a91e1fc66f8b",
+              "__guid": "982dd0e7-dacf-4a6a-b9e4-10063b6cc75c",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -524,11 +524,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.83922,0.61176,0.69804,1"
+              "Tint": "0.60392,0.37647,0.46275,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "c065b1d1-cb47-4003-bed0-a585641c81e2",
+              "__guid": "737fb002-1153-40d7-a05e-6e1c7dfbc054",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -554,7 +554,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "6c295f8d-7235-41f3-ae31-0b6e9da465f8",
+              "__guid": "f98278f7-d69d-4a2d-9686-fa26ef9f25f4",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -592,7 +592,7 @@
           "Children": []
         },
         {
-          "__guid": "15f136da-e994-4c3b-b813-f585574ac661",
+          "__guid": "76da2374-71c8-4207-ad9c-c82b68209c46",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 4",
@@ -609,7 +609,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "2ff0bb40-509c-493e-8667-8ecc6d8fb856",
+              "__guid": "021c6bcd-a724-42b4-a273-ede5413adac6",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -633,11 +633,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.51373,0.93725,0.81176,1"
+              "Tint": "0.27843,0.70196,0.57647,1"
             },
             {
               "__type": "Sandbox.SphereCollider",
-              "__guid": "87c60d04-b94f-406b-9893-655b40968812",
+              "__guid": "bcf2ac4d-36b2-41ef-acd2-2b54ab07cdf3",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -663,7 +663,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "9ccb4558-6101-4e0b-ad81-5365d4c936df",
+              "__guid": "07f78779-1481-425a-abaa-7656826db917",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -701,7 +701,7 @@
           "Children": []
         },
         {
-          "__guid": "f99fc4ce-e4b3-4846-808d-a1e04597f3bd",
+          "__guid": "e9cc4a9c-02b3-4704-90d9-c0bbc27a1a9e",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 5",
@@ -718,7 +718,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "6c51cc39-1ee6-41a3-b384-598a94f29e12",
+              "__guid": "fcb1e8be-8f65-4ec7-9eff-4eed5afaff2b",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -742,11 +742,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.69804,0.75294,0.92549,1"
+              "Tint": "0.46275,0.51765,0.6902,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "d7b61536-5f39-486c-9aef-6a447a9c6fb9",
+              "__guid": "60dbc9f9-1b3d-4c2c-97c7-60d782ec91a7",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -772,7 +772,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "5b74e5dc-5ad4-4fee-9a6d-5d5d3585291a",
+              "__guid": "bf93da3d-ddab-4e0f-80f5-d895ab6b176f",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -810,7 +810,7 @@
           "Children": []
         },
         {
-          "__guid": "3ffc5d4d-7d42-4bdf-8c08-669f5180aaf5",
+          "__guid": "c124e604-12a5-4d4e-a268-92f8df5f2753",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 6",
@@ -827,7 +827,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "6d1efb5a-5b67-41ff-83e3-2c1a3fd25023",
+              "__guid": "c629a070-d961-4cc5-b9f7-fc4eb1984719",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -851,11 +851,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.88235,0.56863,0.52941,1"
+              "Tint": "0.64706,0.33333,0.29412,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "7c83c5e4-442d-4cee-bfbd-2dab49aaedb5",
+              "__guid": "1df3ef97-afa2-4747-96f2-08d65d9c39b9",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -881,7 +881,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "94d4fbf2-9686-4e7d-8824-28935213384c",
+              "__guid": "5c8aaa79-a59a-465b-9a44-1035c8a18cad",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -919,7 +919,7 @@
           "Children": []
         },
         {
-          "__guid": "715ffb8c-9105-4fd4-86d6-2b0e09909959",
+          "__guid": "1813b402-c598-46aa-ab82-2bf11b9df083",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 7",
@@ -936,7 +936,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "6f022f05-8a4b-4d68-ada3-7a91d05c8b15",
+              "__guid": "9f103bde-42cf-4219-82a8-ba9876ee0f05",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -960,11 +960,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.55686,0.89412,0.64314,1"
+              "Tint": "0.32157,0.65882,0.40784,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "e2f6fcf6-c31f-4422-ac0f-24e61302a49e",
+              "__guid": "c4e02afe-f676-47c8-988e-9e9ade3e08bd",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -990,7 +990,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "ea1503d9-53c1-49aa-b900-cb2773941a81",
+              "__guid": "db5d4e76-e5ed-446a-8ae0-39add28d70f4",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -1028,7 +1028,7 @@
           "Children": []
         },
         {
-          "__guid": "1c78ca45-430a-46c0-b575-6440967aa0b9",
+          "__guid": "5aaba2d5-b723-4e26-bdb2-fa31c5295ad5",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 8",
@@ -1045,7 +1045,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "6d220892-2ec1-457b-a5e2-abf8e56c6eae",
+              "__guid": "c4abfdfb-35d9-4ec9-ad1d-13c8ac777f92",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -1069,11 +1069,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.74118,0.7098,0.75686,1"
+              "Tint": "0.50588,0.47451,0.52157,1"
             },
             {
               "__type": "Sandbox.SphereCollider",
-              "__guid": "3856b14f-4143-4519-8162-8a7d2516d32f",
+              "__guid": "9cc5b9ed-681a-476e-888d-0c72c7d60910",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -1099,7 +1099,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "3cb6a2a1-d947-4788-a139-373b8d404f1f",
+              "__guid": "73fd0b3d-974b-4f82-a31c-201507355638",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -1137,7 +1137,7 @@
           "Children": []
         },
         {
-          "__guid": "da3b722a-ca9f-4eeb-9210-325072565c4e",
+          "__guid": "2a831555-3dcb-4409-9a41-76b6756dc059",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 9",
@@ -1154,7 +1154,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "ce05b60d-58ce-4fb7-b6c2-809f99e17bd2",
+              "__guid": "97526bd2-4035-45ad-8232-24091d7345a3",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -1178,11 +1178,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.92549,0.52549,0.87059,1"
+              "Tint": "0.6902,0.2902,0.63529,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "85169571-c4d6-4499-8a2f-e3e507f39509",
+              "__guid": "522c3060-271e-4330-b1b4-632061bc4deb",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -1208,7 +1208,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "64d801eb-0396-47e1-baad-b3e5a965c533",
+              "__guid": "2b8ae42f-f907-4b14-ac8a-dffd590dff9a",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -1246,7 +1246,7 @@
           "Children": []
         },
         {
-          "__guid": "7a821207-3703-45c0-b6f8-75926812feb0",
+          "__guid": "3e273661-6249-4982-84bf-9da00a4669fa",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 10",
@@ -1263,7 +1263,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "3548665e-a9de-4733-9d67-00660774faff",
+              "__guid": "24193c3c-5546-4d05-bd7f-6af33969edef",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -1287,11 +1287,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.6,0.85098,0.47451,1"
+              "Tint": "0.36471,0.61569,0.23922,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "1e206b83-1c5d-495a-916d-f95b4dad54a1",
+              "__guid": "18be1f7d-0473-44b6-a590-34faea3c851e",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -1317,7 +1317,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "75bcce96-7e79-4af0-9d14-461a5e91220d",
+              "__guid": "f2c6b88d-7898-482b-81a3-5b7fc1064965",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -1355,7 +1355,7 @@
           "Children": []
         },
         {
-          "__guid": "ef471bf2-9a16-4167-a143-c33af7c323c7",
+          "__guid": "a6132b1d-d98b-4631-a761-0e3194a9de01",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 11",
@@ -1372,7 +1372,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "7e329a75-0f72-4bbb-8713-14807f6efd8b",
+              "__guid": "44aa86b8-f9af-4f89-b76f-227e87f3bdce",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -1396,11 +1396,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.78431,0.66667,0.58824,1"
+              "Tint": "0.54902,0.43137,0.35294,1"
             },
             {
               "__type": "Sandbox.BoxCollider",
-              "__guid": "d30e29e2-52fe-4976-ab0b-97359ec3c777",
+              "__guid": "419f2996-7029-4458-b9da-63a44a5cdb38",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -1426,7 +1426,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "d30ea7e7-2f19-4d09-b0b3-2263e5c80b11",
+              "__guid": "31ca2b11-29c8-4dfa-938a-3aa8c5c4587d",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -1464,7 +1464,7 @@
           "Children": []
         },
         {
-          "__guid": "daf6ce4a-2df1-4624-8a5b-ac8d03c2b0d1",
+          "__guid": "f43105bf-160d-4f55-bf09-d43848cbcf00",
           "__version": 2,
           "Flags": 0,
           "Name": "Crate 12",
@@ -1481,7 +1481,7 @@
           "Components": [
             {
               "__type": "Sandbox.ModelRenderer",
-              "__guid": "016bfa9c-8e77-469a-ab67-148bbc99e28d",
+              "__guid": "f971e513-2630-4b8a-a0e2-b24180347ee2",
               "__enabled": true,
               "Flags": 0,
               "BodyGroups": 18446744073709551615,
@@ -1505,11 +1505,11 @@
                 "AfterUILayer": false
               },
               "RenderType": "On",
-              "Tint": "0.96863,0.48235,0.70196,1"
+              "Tint": "0.73333,0.24706,0.46667,1"
             },
             {
               "__type": "Sandbox.SphereCollider",
-              "__guid": "dd81faca-fbe7-4abd-8d3f-722c88282ff5",
+              "__guid": "7a8e43f6-b0f0-4fee-8479-9e0fe18d9377",
               "__enabled": true,
               "Flags": 0,
               "Center": "0,0,0",
@@ -1535,7 +1535,7 @@
             },
             {
               "__type": "Sandbox.Rigidbody",
-              "__guid": "36a7f55c-a88c-44c0-8496-173fa5301961",
+              "__guid": "2604246d-a7e1-4e2b-87d0-646be4066acc",
               "__enabled": true,
               "Flags": 0,
               "AngularDamping": 0,
@@ -1575,7 +1575,7 @@
       ]
     },
     {
-      "__guid": "97d51f5e-a3da-4252-8c08-ed8d2cd67067",
+      "__guid": "5fcd5868-0500-4f02-8475-08414b446bfe",
       "__version": 2,
       "Flags": 0,
       "Name": "Walking",
@@ -1592,7 +1592,7 @@
       "Components": [
         {
           "__type": "Sandbox.SkinnedModelRenderer",
-          "__guid": "62102a12-1537-490f-934e-c19dfce76732",
+          "__guid": "eed56fbf-791d-47af-bae9-e4c916c2c4ca",
           "__enabled": true,
           "Flags": 0,
           "Animation": {
@@ -1611,7 +1611,7 @@
           "LightmapOffset": null,
           "LodOverride": null,
           "LowDetailAnimation": false,
-          "MaterialGroup": null,
+          "MaterialGroup": "skin_dark",
           "MaterialOverride": null,
           "Materials": null,
           "Model": "models/citizen_human/human.vmdl",
@@ -1641,7 +1641,7 @@
         },
         {
           "__type": "Walker",
-          "__guid": "46eb69cc-d25a-4c2c-a09f-44e0e54caf8c",
+          "__guid": "bd6dda8e-ee40-4e54-af29-a2ba52079251",
           "__enabled": true,
           "Flags": 0,
           "Duck": 0,
@@ -1658,7 +1658,7 @@
       ],
       "Children": [
         {
-          "__guid": "999a5de5-c9bd-4786-aa4b-6504958fe9f5",
+          "__guid": "d700f9d2-2816-46a0-8828-9b13e21e559d",
           "__version": 2,
           "Flags": 0,
           "Name": "hoodie_m_human",
@@ -1675,7 +1675,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "82067f3d-00d4-4e26-a38d-1831654a6f87",
+              "__guid": "6363a4bd-cdf8-46da-946b-3cbe6625af95",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -1686,8 +1686,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "62102a12-1537-490f-934e-c19dfce76732",
-                "go": "97d51f5e-a3da-4252-8c08-ed8d2cd67067",
+                "component_id": "eed56fbf-791d-47af-bae9-e4c916c2c4ca",
+                "go": "5fcd5868-0500-4f02-8475-08414b446bfe",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -1728,7 +1728,7 @@
           "Children": []
         },
         {
-          "__guid": "10284e2c-e7de-48c1-967e-8516811e5ad2",
+          "__guid": "6aeabe17-4acc-4b2b-b70b-01474e946416",
           "__version": 2,
           "Flags": 0,
           "Name": "jeans_m_human",
@@ -1745,7 +1745,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "e39ddd76-31d6-49a4-8a26-0edc43cc0f5e",
+              "__guid": "151e6275-8642-4b02-ad7b-efa058021cf0",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -1756,8 +1756,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "62102a12-1537-490f-934e-c19dfce76732",
-                "go": "97d51f5e-a3da-4252-8c08-ed8d2cd67067",
+                "component_id": "eed56fbf-791d-47af-bae9-e4c916c2c4ca",
+                "go": "5fcd5868-0500-4f02-8475-08414b446bfe",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -1798,7 +1798,7 @@
           "Children": []
         },
         {
-          "__guid": "203279f0-1ffc-4ebf-aaf7-8cfaab46f404",
+          "__guid": "c3fd37f7-1f79-44b4-831b-92b87219b388",
           "__version": 2,
           "Flags": 0,
           "Name": "sneakers_m_human",
@@ -1815,7 +1815,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "6339361c-ab3a-41fb-81f8-2acd30a1877d",
+              "__guid": "7ee000a4-a611-4fce-a998-02f525f38c66",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -1826,8 +1826,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "62102a12-1537-490f-934e-c19dfce76732",
-                "go": "97d51f5e-a3da-4252-8c08-ed8d2cd67067",
+                "component_id": "eed56fbf-791d-47af-bae9-e4c916c2c4ca",
+                "go": "5fcd5868-0500-4f02-8475-08414b446bfe",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -1870,7 +1870,7 @@
       ]
     },
     {
-      "__guid": "8c2f6abf-9657-4cda-aa86-ccbeee3fff11",
+      "__guid": "29c12e23-5357-4f4c-a910-df0efc27e982",
       "__version": 2,
       "Flags": 0,
       "Name": "Running",
@@ -1887,7 +1887,7 @@
       "Components": [
         {
           "__type": "Sandbox.SkinnedModelRenderer",
-          "__guid": "7d1d465c-507a-4b0d-9903-c0d6402b295f",
+          "__guid": "72b99a39-e7ba-4c6e-b41d-ad778a4ccf9e",
           "__enabled": true,
           "Flags": 0,
           "Animation": {
@@ -1906,7 +1906,7 @@
           "LightmapOffset": null,
           "LodOverride": null,
           "LowDetailAnimation": false,
-          "MaterialGroup": null,
+          "MaterialGroup": "skin_dark",
           "MaterialOverride": null,
           "Materials": null,
           "Model": "models/citizen_human/human.vmdl",
@@ -1936,7 +1936,7 @@
         },
         {
           "__type": "Walker",
-          "__guid": "435acd18-2c28-42da-9ccb-0141084b0e0e",
+          "__guid": "f0a286ab-f108-4ee0-b5b6-34179764e39d",
           "__enabled": true,
           "Flags": 0,
           "Duck": 0,
@@ -1953,7 +1953,7 @@
       ],
       "Children": [
         {
-          "__guid": "29df5573-4a14-4530-a6cc-cff60fcc9197",
+          "__guid": "9052e166-02c4-4ec5-acd6-6061257275ac",
           "__version": 2,
           "Flags": 0,
           "Name": "hoodie_m_human",
@@ -1970,7 +1970,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "f1b43a24-4d0b-41f4-8929-1480d8d15d5f",
+              "__guid": "26dc291f-c4f5-45a9-9dd6-cb846799eb90",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -1981,8 +1981,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "7d1d465c-507a-4b0d-9903-c0d6402b295f",
-                "go": "8c2f6abf-9657-4cda-aa86-ccbeee3fff11",
+                "component_id": "72b99a39-e7ba-4c6e-b41d-ad778a4ccf9e",
+                "go": "29c12e23-5357-4f4c-a910-df0efc27e982",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2023,7 +2023,7 @@
           "Children": []
         },
         {
-          "__guid": "47dcc016-b920-4648-8b97-974b163a480f",
+          "__guid": "93f0bd9c-87ba-4fba-9fcc-dcec620f5ee9",
           "__version": 2,
           "Flags": 0,
           "Name": "jeans_m_human",
@@ -2040,7 +2040,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "daf97e7a-d198-48e9-9b9c-5a72fedef946",
+              "__guid": "c3868818-0e3d-4178-8ead-133441e41b98",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2051,8 +2051,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "7d1d465c-507a-4b0d-9903-c0d6402b295f",
-                "go": "8c2f6abf-9657-4cda-aa86-ccbeee3fff11",
+                "component_id": "72b99a39-e7ba-4c6e-b41d-ad778a4ccf9e",
+                "go": "29c12e23-5357-4f4c-a910-df0efc27e982",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2093,7 +2093,7 @@
           "Children": []
         },
         {
-          "__guid": "2e473855-40b2-4f7a-a87f-6d1d5729607e",
+          "__guid": "05e3d779-458d-4c24-bfa8-35d7b88abdae",
           "__version": 2,
           "Flags": 0,
           "Name": "sneakers_m_human",
@@ -2110,7 +2110,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "e14e556e-3552-4044-9cf3-e83a8f9a77aa",
+              "__guid": "8e5eac13-ff56-49c4-842d-f293d3769a44",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2121,8 +2121,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "7d1d465c-507a-4b0d-9903-c0d6402b295f",
-                "go": "8c2f6abf-9657-4cda-aa86-ccbeee3fff11",
+                "component_id": "72b99a39-e7ba-4c6e-b41d-ad778a4ccf9e",
+                "go": "29c12e23-5357-4f4c-a910-df0efc27e982",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2165,7 +2165,7 @@
       ]
     },
     {
-      "__guid": "d2ffedde-ba09-4944-981f-086e6c6ef461",
+      "__guid": "af8cc89c-4888-4d37-9697-5a620feeaddc",
       "__version": 2,
       "Flags": 0,
       "Name": "Crouching",
@@ -2182,7 +2182,7 @@
       "Components": [
         {
           "__type": "Sandbox.SkinnedModelRenderer",
-          "__guid": "aee4c7e8-56df-4dbb-bb30-d36706624a48",
+          "__guid": "851d5995-39e8-4976-92c7-d2b6e8c2e54b",
           "__enabled": true,
           "Flags": 0,
           "Animation": {
@@ -2201,7 +2201,7 @@
           "LightmapOffset": null,
           "LodOverride": null,
           "LowDetailAnimation": false,
-          "MaterialGroup": null,
+          "MaterialGroup": "skin_dark",
           "MaterialOverride": null,
           "Materials": null,
           "Model": "models/citizen_human/human.vmdl",
@@ -2231,7 +2231,7 @@
         },
         {
           "__type": "Walker",
-          "__guid": "b401a678-726f-407f-80fc-e6ac88a509e2",
+          "__guid": "87688dd3-af06-4553-8f82-cbb13accae54",
           "__enabled": true,
           "Flags": 0,
           "Duck": 1,
@@ -2248,7 +2248,7 @@
       ],
       "Children": [
         {
-          "__guid": "be927d88-1d25-477b-a94b-058c9b7fdcef",
+          "__guid": "bf1499f2-cb90-48bd-894c-77a750d6b5b3",
           "__version": 2,
           "Flags": 0,
           "Name": "hoodie_m_human",
@@ -2265,7 +2265,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "3cae51e0-3973-4495-a2b0-5eb5a413fe01",
+              "__guid": "edc0f8f0-320c-4b0f-bd41-1ab24fd43580",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2276,8 +2276,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "aee4c7e8-56df-4dbb-bb30-d36706624a48",
-                "go": "d2ffedde-ba09-4944-981f-086e6c6ef461",
+                "component_id": "851d5995-39e8-4976-92c7-d2b6e8c2e54b",
+                "go": "af8cc89c-4888-4d37-9697-5a620feeaddc",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2318,7 +2318,7 @@
           "Children": []
         },
         {
-          "__guid": "82fa5a8e-f780-4bb5-92f4-1be4665aef60",
+          "__guid": "2b208d11-0454-45cc-9cee-7f212bdae4ab",
           "__version": 2,
           "Flags": 0,
           "Name": "jeans_m_human",
@@ -2335,7 +2335,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "727ab55a-8371-477a-abb0-c1dabde49301",
+              "__guid": "84a5b490-b950-43ff-8404-6303441c9166",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2346,8 +2346,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "aee4c7e8-56df-4dbb-bb30-d36706624a48",
-                "go": "d2ffedde-ba09-4944-981f-086e6c6ef461",
+                "component_id": "851d5995-39e8-4976-92c7-d2b6e8c2e54b",
+                "go": "af8cc89c-4888-4d37-9697-5a620feeaddc",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2388,7 +2388,7 @@
           "Children": []
         },
         {
-          "__guid": "681b255d-a016-414d-be18-e331a8533029",
+          "__guid": "12814629-3f3d-4b90-818a-86cb849e3830",
           "__version": 2,
           "Flags": 0,
           "Name": "sneakers_m_human",
@@ -2405,7 +2405,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "864dc59c-d9f4-47a6-add7-097e0d535e38",
+              "__guid": "b8b4085b-fc7b-4aed-83ef-bde839b2fb54",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2416,8 +2416,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "aee4c7e8-56df-4dbb-bb30-d36706624a48",
-                "go": "d2ffedde-ba09-4944-981f-086e6c6ef461",
+                "component_id": "851d5995-39e8-4976-92c7-d2b6e8c2e54b",
+                "go": "af8cc89c-4888-4d37-9697-5a620feeaddc",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2460,7 +2460,7 @@
       ]
     },
     {
-      "__guid": "1949eab5-7c57-42e9-adbe-ac1dee01fe1d",
+      "__guid": "d7f2570e-bdc0-4c32-9a8d-b46fe460ed4d",
       "__version": 2,
       "Flags": 0,
       "Name": "Dressed",
@@ -2477,7 +2477,7 @@
       "Components": [
         {
           "__type": "Sandbox.SkinnedModelRenderer",
-          "__guid": "4277bc4b-9254-43bd-ba1d-bc575d9dd40f",
+          "__guid": "0ccdea8b-2b48-4374-86f0-669d5126d7d9",
           "__enabled": true,
           "Flags": 0,
           "Animation": {
@@ -2496,7 +2496,7 @@
           "LightmapOffset": null,
           "LodOverride": null,
           "LowDetailAnimation": false,
-          "MaterialGroup": null,
+          "MaterialGroup": "skin_dark",
           "MaterialOverride": null,
           "Materials": null,
           "Model": "models/citizen_human/human.vmdl",
@@ -2526,7 +2526,7 @@
         },
         {
           "__type": "Walker",
-          "__guid": "0ba794f5-debf-4265-8e1c-ba4b360bbf1e",
+          "__guid": "f8ced964-6117-4827-aaf6-324d8f4a55e4",
           "__enabled": true,
           "Flags": 0,
           "Duck": 0,
@@ -2543,7 +2543,7 @@
       ],
       "Children": [
         {
-          "__guid": "3f0bcb64-00be-4d5f-9bc3-258f14f88c56",
+          "__guid": "ca633d2d-f55e-409c-bea2-bd4e380a74b2",
           "__version": 2,
           "Flags": 0,
           "Name": "hoodie_m_human",
@@ -2560,7 +2560,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "0e3f13e1-326c-4b6d-a823-67db61d5e04f",
+              "__guid": "658dd14a-60e4-4e3a-90f8-e01b05794e3f",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2571,8 +2571,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "4277bc4b-9254-43bd-ba1d-bc575d9dd40f",
-                "go": "1949eab5-7c57-42e9-adbe-ac1dee01fe1d",
+                "component_id": "0ccdea8b-2b48-4374-86f0-669d5126d7d9",
+                "go": "d7f2570e-bdc0-4c32-9a8d-b46fe460ed4d",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2613,7 +2613,7 @@
           "Children": []
         },
         {
-          "__guid": "da65b9b4-d7ab-4d7c-bd05-4eae5f7e0ff0",
+          "__guid": "f6019368-69eb-462f-b247-d002bf227afc",
           "__version": 2,
           "Flags": 0,
           "Name": "jeans_m_human",
@@ -2630,7 +2630,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "f45a717f-8f66-4669-aae2-257e992556e7",
+              "__guid": "fd61cecf-05a1-4f81-a635-4949c011673a",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2641,8 +2641,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "4277bc4b-9254-43bd-ba1d-bc575d9dd40f",
-                "go": "1949eab5-7c57-42e9-adbe-ac1dee01fe1d",
+                "component_id": "0ccdea8b-2b48-4374-86f0-669d5126d7d9",
+                "go": "d7f2570e-bdc0-4c32-9a8d-b46fe460ed4d",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2683,7 +2683,7 @@
           "Children": []
         },
         {
-          "__guid": "5596b529-a71a-49a1-8da0-1e5ed8dd0da1",
+          "__guid": "64bfa4cc-b2c4-406c-8921-19633e6cc791",
           "__version": 2,
           "Flags": 0,
           "Name": "sneakers_m_human",
@@ -2700,7 +2700,7 @@
           "Components": [
             {
               "__type": "Sandbox.SkinnedModelRenderer",
-              "__guid": "33374c80-0f59-48f3-bb0d-b6690bc84ec1",
+              "__guid": "a35d5f6f-654b-46f7-826c-82b924ed285b",
               "__enabled": true,
               "Flags": 0,
               "Animation": {
@@ -2711,8 +2711,8 @@
               "BodyGroups": 18446744073709551615,
               "BoneMergeTarget": {
                 "_type": "component",
-                "component_id": "4277bc4b-9254-43bd-ba1d-bc575d9dd40f",
-                "go": "1949eab5-7c57-42e9-adbe-ac1dee01fe1d",
+                "component_id": "0ccdea8b-2b48-4374-86f0-669d5126d7d9",
+                "go": "d7f2570e-bdc0-4c32-9a8d-b46fe460ed4d",
                 "component_type": "SkinnedModelRenderer"
               },
               "CreateAttachments": false,
@@ -2755,7 +2755,7 @@
       ]
     },
     {
-      "__guid": "782dfaba-bdb0-4b06-9a40-6a740c710e06",
+      "__guid": "042d3415-833c-4305-9a31-11374ba1a2e3",
       "__version": 2,
       "Flags": 0,
       "Name": "Turning",
@@ -2772,7 +2772,7 @@
       "Components": [
         {
           "__type": "Sandbox.ModelRenderer",
-          "__guid": "6c955e15-2622-4b3b-8acc-f772cb2826b8",
+          "__guid": "2d5e3dab-1be7-475f-b414-0a4d606e5fe0",
           "__enabled": true,
           "Flags": 0,
           "BodyGroups": 18446744073709551615,
@@ -2800,7 +2800,7 @@
         },
         {
           "__type": "Spinner",
-          "__guid": "44abf907-d10d-42f3-852c-d34b67d49822",
+          "__guid": "702fc13f-ece9-4602-815b-149780096b4b",
           "__enabled": true,
           "Flags": 0,
           "OnComponentDestroy": null,
@@ -2814,7 +2814,7 @@
       ],
       "Children": [
         {
-          "__guid": "b8437ba4-936d-487e-827b-e83cb4d2140e",
+          "__guid": "238834a0-3a0d-4ce7-96cf-87bd9036d7d5",
           "__version": 2,
           "Flags": 0,
           "Name": "Lamp",
@@ -2831,7 +2831,7 @@
           "Components": [
             {
               "__type": "Sandbox.PointLight",
-              "__guid": "7f03944e-0659-4946-a9e0-96c98cfce86f",
+              "__guid": "cbf3b3c5-af39-4d18-8806-fe6723916e48",
               "__enabled": true,
               "Flags": 0,
               "__version": 1,
@@ -2903,7 +2903,7 @@
       ]
     },
     {
-      "__guid": "e114f330-d46c-46d4-9f06-805644b4d262",
+      "__guid": "11d694d2-7cd6-460a-bb1d-0c33daa41356",
       "__version": 2,
       "Flags": 0,
       "Name": "Sign",
@@ -2920,7 +2920,7 @@
       "Components": [
         {
           "__type": "Sandbox.TextRenderer",
-          "__guid": "14ab9f74-08f1-4acb-bc15-a751edacbea4",
+          "__guid": "33417661-ed7f-4bc0-896d-98b828d08d02",
           "__enabled": true,
           "Flags": 0,
           "__version": 2,
@@ -2981,7 +2981,7 @@
         },
         {
           "__type": "Sign",
-          "__guid": "0695f36e-d850-46dd-99c4-2bf91a00c487",
+          "__guid": "b89be18d-795a-45ad-b385-c046877603cb",
           "__enabled": true,
           "Flags": 0,
           "OnComponentDestroy": null,

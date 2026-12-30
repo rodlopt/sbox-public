@@ -15,6 +15,7 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 	volatile bool _disposed;
 	public Friend Friend { get; private set; }
 	public bool IsValid => !_disposed;
+	internal override ulong VerifiedSteamId => Friend.Id;
 
 	public SteamLobbyConnection( SteamLobbySocket lobby, Friend steamId )
 	{

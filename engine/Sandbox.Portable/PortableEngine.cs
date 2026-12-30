@@ -34,6 +34,8 @@ internal static unsafe partial class PortableEngine
 		InstallAnimation();
 		InstallFrustum();
 		InstallFiles();
+		InstallSteam();
+		InstallCompression();
 	}
 
 	static IntPtr Native( string name ) => NativeLibrary.GetExport( library, name );

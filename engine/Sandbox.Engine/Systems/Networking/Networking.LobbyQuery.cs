@@ -58,6 +58,9 @@ public static partial class Networking
 		var list = new List<LobbyInformation>();
 		var read = 0;
 
+		// Dedicated servers are only known to Steam
+		if ( PeerNetwork.Enabled ) return list;
+
 		try
 		{
 			using var serverList = new ServerList( includeOutdated );
@@ -204,6 +207,8 @@ public static partial class Networking
 			Log.Warning( "Networking.QueryLobbies: unable to query lobbies on a dedicated server." );
 			return [];
 		}
+
+		if ( PeerNetwork.Enabled ) return await PeerNetwork.QueryLobbies( filters, includeOutdated, ct );
 
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource( ct );
 		cts.CancelAfter( TimeSpan.FromSeconds( 30 ) );

@@ -22,7 +22,10 @@ public sealed class CookedMeshlets
 	/// <summary>The version written: 2, with levels. Version 1 (meshlets only) still reads.</summary>
 	public const uint Version = 2;
 
-	/// <summary>Flag: each range's indices are stored in meshlet order (every block has it).</summary>
+	/// <summary>
+	/// Flag: each range's indices are stored in meshlet order. Only a block of levels alone (<see cref="MeshletCooker.CookLevels"/>)
+	/// is without it, whose ranges have no meshlets.
+	/// </summary>
 	public const uint IndicesInOrder = 1;
 
 	/// <summary>Flag: the block has levels, made with its LOD config.</summary>
@@ -104,7 +107,7 @@ public sealed class CookedMeshlets
 		var magic = BinaryPrimitives.ReadUInt32LittleEndian( block );
 		var version = BinaryPrimitives.ReadUInt32LittleEndian( block[4..] );
 		var flags = BinaryPrimitives.ReadUInt32LittleEndian( block[12..] );
-		if ( magic != Magic || version is not (1 or 2) || (flags & IndicesInOrder) == 0 || (version == 2 && block.Length < HeaderBytes) ) return null;
+		if ( magic != Magic || version is not (1 or 2) || (flags & (version == 1 ? IndicesInOrder : IndicesInOrder | HasLevels)) == 0 || (version == 2 && block.Length < HeaderBytes) ) return null;
 
 		int maxVertices = BinaryPrimitives.ReadUInt16LittleEndian( block[8..] ), maxTriangles = BinaryPrimitives.ReadUInt16LittleEndian( block[10..] );
 		var rangeCount = BinaryPrimitives.ReadUInt32LittleEndian( block[16..] );
@@ -130,6 +133,7 @@ public sealed class CookedMeshlets
 				BinaryPrimitives.ReadSingleLittleEndian( block[72..] ) );
 		}
 
+		var fewest = (flags & IndicesInOrder) != 0 ? 1 : 0;
 		var records = block.Slice( (int)recordsAt, (int)recordCount * RecordBytes ).ToArray();
 		var levelIndices = MemoryMarshal.Cast<byte, uint>( block.Slice( (int)levelIndicesAt, (int)levelIndexCount * 4 ) );
 		var perBuffer = new Dictionary<(int, int, int), Range>[indexBuffers.Length];
@@ -145,7 +149,7 @@ public sealed class CookedMeshlets
 			var first = BinaryPrimitives.ReadInt32LittleEndian( range[20..] );
 			var meshlets = BinaryPrimitives.ReadInt32LittleEndian( range[24..] );
 			if ( (uint)indexBuffer >= (uint)indexBuffers.Length || (uint)vertexBuffer >= (uint)vertexBuffers.Length ) return null;
-			if ( start < 0 || count < 3 || (long)start + count > indexBuffers[indexBuffer].Count || first < 0 || meshlets <= 0 || (long)first + meshlets > recordCount ) return null;
+			if ( start < 0 || count < 3 || (long)start + count > indexBuffers[indexBuffer].Count || first < 0 || meshlets < fewest || (long)first + meshlets > recordCount ) return null;
 
 			CookedLevels levels = null;
 			if ( lods is { } lodConfig && (BinaryPrimitives.ReadUInt32LittleEndian( range[28..] ) & RangeLevels) != 0 )

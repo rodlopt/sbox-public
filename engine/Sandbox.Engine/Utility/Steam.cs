@@ -72,6 +72,15 @@ public static class Steam
 	}
 
 	/// <summary>
+	/// Who the player is where there's no Steam.
+	/// </summary>
+	internal static void SetPlayer( SteamId id, string name )
+	{
+		(SteamId, PersonaName) = (id, name);
+		SteamApi.SteamClient.SteamId = id;
+	}
+
+	/// <summary>
 	/// Return true if this is a friend
 	/// </summary>
 	public static bool IsFriend( SteamId steamid )

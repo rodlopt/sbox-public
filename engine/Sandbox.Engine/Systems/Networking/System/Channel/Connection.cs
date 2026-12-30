@@ -644,6 +644,11 @@ public abstract partial class Connection : BytePack.ISerializer
 	/// </summary>
 	internal SteamId HostSteamId { get; set; }
 
+	/// <summary>
+	/// The Steam Id the transport knows is theirs, and not only what they say. 0 when it doesn't.
+	/// </summary>
+	internal virtual ulong VerifiedSteamId => 0;
+
 	SteamId FallbackSteamId
 	{
 		get

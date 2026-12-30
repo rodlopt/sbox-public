@@ -143,6 +143,7 @@ internal sealed class ShadowSystem : IShadowRenderer, IDisposable
 		// A view drawn before its frame's lead draws the sun's cascades for the lead, which then takes them
 		var lead = skybox ? null : view.CascadesFor;
 		mapper.HasLead = LeadCascades && lead is not null && lead != view && !lead.Reflection && !lead.Orthographic;
+		mapper.LeadSeesAll = mapper.HasLead && view.CascadesForSeesAll;
 		mapper.Lead = mapper.HasLead ? InfoOf( lead, false ) : default;
 		if ( mapper.HasLead )
 		{

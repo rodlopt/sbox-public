@@ -180,6 +180,12 @@ public sealed class RenderView
 	public RenderView CascadesFor { get; set; }
 
 	/// <summary>
+	/// Whether <see cref="CascadesFor"/> sees everything this view does, as a view for both eyes of a headset: shadows neither
+	/// shows are then left out.
+	/// </summary>
+	internal bool CascadesForSeesAll { get; set; }
+
+	/// <summary>
 	/// The view this one is a copy of, for <see cref="CascadesFor"/>: the sun's cached far cascade is kept for that one, so it's
 	/// the same whichever of them draws it. Null for none.
 	/// </summary>

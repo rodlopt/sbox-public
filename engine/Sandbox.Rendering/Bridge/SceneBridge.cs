@@ -945,7 +945,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 
 		// What the graphics settings leave a view: its LOD bias, size cull, refraction blur and env maps (r.lod.scale, r.sizecull,
 		// r.refraction.blur, r.envmaps.simple)
-		view.LodScale = QualitySettings.LodScale;
+		view.LodScale = QualitySettings.LodScale * MobileRendering.LodScale;
 		view.SizeCullThreshold = QualitySettings.SizeCullPercent / 100.0f;
 		view.RefractionBlur = QualitySettings.RefractionBlur;
 		view.SimpleEnvMaps = QualitySettings.SimpleEnvMaps;

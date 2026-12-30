@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- What Meta has apps in a headset target -->
+	<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+	<uses-feature android:name="android.hardware.vulkan.level" android:required="false" />
+	<uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false" />
+	<application android:label="Borealis test" android:allowBackup="false" android:isGame="true">
+		<meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
+	</application>
+</manifest>

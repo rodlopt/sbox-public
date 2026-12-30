@@ -11,6 +11,9 @@ internal sealed partial class SceneBridge
 {
 	Texture leftEye, rightEye;
 
+	// The view both eyes draw the sun's shadows for, so they're drawn once a frame, while they're drawn. For phones
+	ViewSetup? eyesLead;
+
 	/// <summary>
 	/// Render <paramref name="camera"/>'s eyes for the headset's open frame; false when the headset isn't drawing this frame,
 	/// and the camera renders into the window as any other.
@@ -28,8 +31,12 @@ internal sealed partial class SceneBridge
 
 		camera.OnPreRender( eyes.Size );
 
+		if ( MobileRendering.Enabled && renderLeft && renderRight )
+			eyesLead = EyeSetup( setup, eyes.Both );
+
 		if ( renderLeft ) RenderEye( backend, camera, setup, eyes.Left, VREye.Left, leftEye );
 		if ( renderRight ) RenderEye( backend, camera, setup, eyes.Right, VREye.Right, rightEye );
+		eyesLead = null;
 
 		// The headset shows both eyes; one alone is for a camera that draws the other some other way
 		if ( camera.WantsStereoSubmit && renderLeft && renderRight )
@@ -46,15 +53,20 @@ internal sealed partial class SceneBridge
 
 	void RenderEye( BorealisVulkanRenderBackend backend, SceneCamera camera, in ViewSetup setup, VRSystem.EyeView view, VREye eye, Texture target )
 	{
-		var eyeSetup = setup;
-		eyeSetup.Transform = view.Transform;
-		eyeSetup.FieldOfView = view.FieldOfView;
-		eyeSetup.ClipSpaceBounds = view.ClipSpaceBounds;
-		eyeSetup.EnableUI = false;
+		var eyeSetup = EyeSetup( setup, view );
 
 		// Each eye keeps its own view history (exposure, shadow caches, occlusion)
 		eyeSetup.ViewHash = HashCode.Combine( setup.ViewHash, eye );
 		RenderIntoTexture( backend, camera, target, target.Size, eyeSetup, out _ );
+	}
+
+	static ViewSetup EyeSetup( ViewSetup setup, in VRSystem.EyeView view )
+	{
+		setup.Transform = view.Transform;
+		setup.FieldOfView = view.FieldOfView;
+		setup.ClipSpaceBounds = view.ClipSpaceBounds;
+		setup.EnableUI = false;
+		return setup;
 	}
 
 	void EnsureEyes( Vector2 size, ImageFormat format )

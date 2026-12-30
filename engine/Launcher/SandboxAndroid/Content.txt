@@ -34,3 +34,8 @@ models/dev/plane.vmdl
 # The icon fonts are 35 MB
 fonts/**
 -fonts/materialsymbols*
+
+# What components ask for
+materials/core/terrain.vmat
+shaders/terrain_surface.shader
+shaders/terrain/cs_terrain_normal.shader

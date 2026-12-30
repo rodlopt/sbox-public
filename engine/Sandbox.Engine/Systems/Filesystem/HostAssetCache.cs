@@ -16,6 +16,7 @@ internal sealed class HostAssetCache( string root, string server ) : IDisposable
 	internal HostAssetCache( Connection host ) : this( AssetDownloadCache.HostFolder, host switch
 	{
 		SteamLobbyConnection lobby => $"lobby-{lobby.Friend.Id}",
+		PeerLobbyConnection peer => $"player-{peer.Player}",
 		SteamNetwork.IdConnection => $"steam-{host.Address}",
 		SteamNetwork.IpConnection => $"ip-{Utility.Crc64.FromBytes( System.Text.Encoding.UTF8.GetBytes( host.Address.ToLowerInvariant() ) ):X16}",
 		_ when IPEndPoint.TryParse( host.Address, out var endpoint ) => $"{host.GetType().Name}-{endpoint}".Replace( ':', '_' ),

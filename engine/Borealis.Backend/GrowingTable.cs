@@ -13,7 +13,7 @@ namespace Borealis.Backend;
 /// the frames that could still read it done, by whichever frame count the owner keeps.
 /// With <paramref name="zeroed"/> bytes never written read zero in both copies; otherwise they are undefined.
 /// </remarks>
-internal sealed class GrowingTable( Device gpu, string name, long initial, bool zeroed = false ) : IDisposable
+internal sealed class GrowingTable( Device gpu, string name, long initial, bool zeroed = false, BufferUsage usage = BufferUsage.Storage ) : IDisposable
 {
 	byte[] bytes = [];
 	readonly List<(BufferHandle Buffer, long Frame)> retired = new();
@@ -54,7 +54,7 @@ internal sealed class GrowingTable( Device gpu, string name, long initial, bool 
 		var length = checked((int)size);
 		var grown = zeroed ? new byte[length] : GC.AllocateUninitializedArray<byte>( length );
 		bytes.AsSpan( 0, keep ).CopyTo( grown );
-		var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = name } );
+		var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = usage, Memory = MemoryLocation.Upload, Name = name } );
 
 		// Filled from the CPU's copy: upload memory is write-combined, so reading the old buffer back runs ~100x slower than writing
 		var mapped = gpu.Map( buffer );

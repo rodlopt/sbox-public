@@ -20,7 +20,10 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 		public ulong Packed => Samples | (ulong)(uint)Load << 8 | (ulong)(uint)Store << 16 | (ulong)ResolveMode << 48 | (Layout == VkImageLayout.ReadOnlyOptimal ? 1ul << 56 : 0);
 	}
 
-	[InlineArray( MaxAttachments * 2 + 2 )]
+	/// <summary>What draws the edges of an eye with fewer pixels, or null. Before any pass is made.</summary>
+	public DensityMaps Maps { get; set; }
+
+	[InlineArray( MaxAttachments * 2 + 3 )]
 	struct Words
 	{
 		ulong first;
@@ -89,7 +92,7 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 		var suspending = (info->flags & Bindings.Vk.RenderingSuspending) != 0;
 
 		Span<Attachment> attachments = stackalloc Attachment[MaxAttachments];
-		var targets = stackalloc ulong[MaxAttachments * 2];
+		var targets = stackalloc ulong[MaxAttachments * 2 + 1];
 		var clears = stackalloc VkClearValue[MaxAttachments * 2];
 		var count = 0;
 
@@ -117,6 +120,8 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 		var depth = info->pDepthAttachment is null ? default : Use( info->pDepthAttachment );
 
 		var pass = Pass( attachments[..colors], depth, info->pStencilAttachment is not null );
+		var cleared = (uint)count;
+		if ( Maps is not null && UsesMap( attachments[..colors], depth ) ) targets[count++] = Maps.For( info->renderArea.extent );
 		if ( (info->flags & Bindings.Vk.RenderingResuming) != 0 ) WaitForSuspended( commandBuffer );
 
 		var begin = new VkRenderPassBeginInfo
@@ -125,7 +130,7 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 			renderPass = pass,
 			framebuffer = Framebuffer( pass, targets, count, info->renderArea.extent, info->layerCount ),
 			renderArea = info->renderArea,
-			clearValueCount = (uint)count,
+			clearValueCount = cleared,
 			pClearValues = clears,
 		};
 		vk.vkCmdBeginRenderPass( commandBuffer, &begin, 0 );
@@ -154,6 +159,8 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 		vk.vkCmdPipelineBarrier2( commandBuffer, &info );
 	}
 
+	static bool UsesMap( ReadOnlySpan<Attachment> colors, in Attachment depth ) => colors.Length > 0 && DensityMaps.Uses( [colors[0].Format], depth.Format );
+
 	ulong Pass( ReadOnlySpan<Attachment> colors, in Attachment depth, bool stencil )
 	{
 		var key = new Key();
@@ -175,7 +182,7 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 
 	ulong MakePass( ReadOnlySpan<Attachment> colors, in Attachment depth, bool stencil )
 	{
-		var descriptions = stackalloc VkAttachmentDescription2[MaxAttachments * 2];
+		var descriptions = stackalloc VkAttachmentDescription2[MaxAttachments * 2 + 1];
 		var references = stackalloc VkAttachmentReference2[MaxAttachments];
 		var resolves = stackalloc VkAttachmentReference2[MaxAttachments];
 		var count = 0u;
@@ -233,6 +240,25 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 		};
 		var info = new VkRenderPassCreateInfo2 { sType = VkStructureType.RenderPassCreateInfo2, attachmentCount = count, pAttachments = descriptions, subpassCount = 1, pSubpasses = &subpass };
 
+		// Read by the pass rather than drawn to, after everything Begin gives a view of
+		var map = new DensityMaps.PassMap( count );
+		if ( Maps is not null && UsesMap( colors, depth ) )
+		{
+			descriptions[info.attachmentCount++] = new VkAttachmentDescription2
+			{
+				sType = VkStructureType.AttachmentDescription2,
+				format = DensityMaps.Format,
+				samples = 1,
+				loadOp = (int)LoadOp.Load,
+				storeOp = (int)StoreOp.DontCare,
+				stencilLoadOp = (int)LoadOp.DontCare,
+				stencilStoreOp = (int)StoreOp.DontCare,
+				initialLayout = DensityMaps.Layout,
+				finalLayout = DensityMaps.Layout,
+			};
+			info.pNext = &map;
+		}
+
 		ulong pass;
 		vk.vkCreateRenderPass2( vk.Device, &info, null, &pass ).Check( "vkCreateRenderPass2" );
 		return pass;
@@ -279,5 +305,6 @@ internal sealed unsafe class RenderPasses( VkDeviceApi vk, bool storeNone ) : ID
 		framebuffers.Clear();
 		framebuffersOf.Clear();
 		passes.Clear();
+		Maps?.Dispose();
 	}
 }

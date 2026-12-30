@@ -15,6 +15,9 @@ internal static class AudioOutput
 	internal static string DeviceId { get; private set; } = "";
 	internal static int QueuedFrames => AudioNative.QueuedFrames( stream );
 
+	/// <summary>How many blocks are mixed ahead of playback.</summary>
+	internal static int Lead { get; set; } = 4;
+
 	internal static void Initialize()
 	{
 		initialized = AudioNative.Initialize();
@@ -144,7 +147,7 @@ internal static class AudioOutput
 	{
 		while ( running )
 		{
-			int target = AudioEngine.Loading ? (int)(AudioEngine.SamplingRate * 0.5f) : 4 * AudioEngine.MixBufferSize;
+			int target = AudioEngine.Loading ? (int)(AudioEngine.SamplingRate * 0.5f) : Lead * AudioEngine.MixBufferSize;
 			int queued = QueuedFrames;
 			if ( queued < 0 )
 			{

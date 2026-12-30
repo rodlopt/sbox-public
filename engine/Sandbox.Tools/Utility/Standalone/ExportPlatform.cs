@@ -12,23 +12,8 @@ public enum ExportPlatform
 	Windows,
 
 	/// <summary>
-	/// An apk for arm64 phones. There's no Android build of s&amp;box's native engine, so the game is ported to Rinten,
-	/// a fork of s&amp;box that has one, and packaged with that.
+	/// An apk for VR headsets that run Android, like the Meta Quest 2 and 3. Runs on s&amp;box's own renderer and physics.
 	/// </summary>
-	[Title( "Android" ), Icon( "android" )]
+	[Title( "Android (Meta Quest)" ), Icon( "android" )]
 	Android
-}
-
-/// <summary>
-/// Which way up a phone holds the game. The names are the ones Rinten's project settings use, in lower case.
-/// </summary>
-public enum AndroidOrientation
-{
-	Landscape,
-	Portrait,
-
-	/// <summary>
-	/// Turns with the phone.
-	/// </summary>
-	Auto
 }

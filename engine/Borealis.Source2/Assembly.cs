@@ -11,6 +11,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Sandbox.Test.Integration" )]
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Portable" )]
+[assembly: InternalsVisibleTo( "AndroidPacker" )]
 [assembly: InternalsVisibleTo( "Sandbox.Graphics" )]
 
 [assembly: InternalsVisibleTo( "Borealis.Drawing" )]

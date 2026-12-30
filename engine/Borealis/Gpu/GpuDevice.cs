@@ -284,6 +284,9 @@ public abstract class GpuDevice
 	/// </summary>
 	internal virtual float LevelPixels => 0;
 
+	/// <summary>The same in the texels of a sun cascade, whose casters otherwise draw whole; 0 for that.</summary>
+	internal virtual float LevelTexels => 0;
+
 	/// <summary>Counts generated levels published (<see cref="GpuMesh.LevelsFor"/>): a mesh waiting for some asks again once it moves.</summary>
 	internal virtual int LevelsVersion => 0;
 

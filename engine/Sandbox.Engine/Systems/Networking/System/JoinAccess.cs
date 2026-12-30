@@ -105,11 +105,12 @@ internal sealed class JoinAccess
 	}
 
 	/// <summary>
-	/// Can this player join? Returns the reason to show them if not.
+	/// Can this player join? Returns the reason to show them if not. Without Steam there are no friends, but such a lobby
+	/// isn't listed: whoever finds it was told its id.
 	/// </summary>
 	public bool CanJoin( ulong steamId, out string denialReason )
 	{
-		return CanJoin( Privacy, IsAllowed( steamId ), () => new Friend( steamId ).IsFriend, out denialReason );
+		return CanJoin( Privacy, IsAllowed( steamId ), () => PeerNetwork.Enabled || new Friend( steamId ).IsFriend, out denialReason );
 	}
 
 	internal static bool CanJoin( LobbyPrivacy privacy, bool allowed, Func<bool> isFriendOfHost, out string denialReason )

@@ -30,9 +30,6 @@ partial class StandaloneWizard : BaseWizard
 		Config.TargetIcon = RememberedFile( ReviewWizardPage.IconCookie );
 		Config.StartupImage = RememberedFile( ReviewWizardPage.StartupImageCookie );
 		Config.Platform = ProjectCookie.Get( ReviewWizardPage.PlatformCookie, ExportPlatform.Windows );
-		Config.AndroidOrientation = ProjectCookie.Get( ReviewWizardPage.OrientationCookie, AndroidOrientation.Landscape );
-		Config.AndroidMicrophone = ProjectCookie.Get( ReviewWizardPage.MicrophoneCookie, false );
-		Config.RintenPath = EditorCookie.Get<string>( ReviewWizardPage.RintenCookie, null );
 
 		AddStep( new ReviewWizardPage() { Project = project, PublishConfig = Config } );      // this the right ident?
 		AddStep( new ProgressWizardPage( this ) { Project = project, PublishConfig = Config } );

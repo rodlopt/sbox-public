@@ -143,10 +143,10 @@ internal sealed class ViewEnvironment : IDisposable
 		// Match CameraRenderer.Configure and native Add3DSkyboxLayers without mutating world lighting.
 		context.SetConstants( FogConstants.BufferName, (view?.Fog ?? default( FogSettings )).ToConstants( scale, space.OffsetZ, view?.Rotation.Forward ?? Vector3.Forward ) );
 
-		// Mobile shaders leave fog out of views without any. They have no volumetric fog
+		// Mobile shaders leave out the kinds of fog a view doesn't have (fog.slangh). They have no volumetric fog. A cubemap that's
+		// still loading counts, as every surface's shader would be made again once it's there
 		var viewFog = view?.Fog ?? default( FogSettings );
-		var anyFog = vr.GradientFogEnabled != 0 || vr.CubemapFogEnabled != 0 || viewFog.Enabled && viewFog.Weight > 0;
-		attributes.Set( NoFogName, anyFog ? 0 : 1 );
+		attributes.Set( NoFogName, (viewFog.Enabled && viewFog.Weight > 0 ? 0 : 1) | (vr.GradientFogEnabled != 0 ? 0 : 2) | (cubemapFog.Enabled ? 0 : 4) );
 
 		attributes.Set( FogSunColor, sun.Enabled ? (Vector3)sun.Color : Vector3.Zero );
 		attributes.Set( FogSunDirection, -(Vector3)sun.Direction );

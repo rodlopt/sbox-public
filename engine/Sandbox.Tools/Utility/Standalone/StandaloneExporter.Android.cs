@@ -1,189 +1,217 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace Editor;
 
 partial class StandaloneExporter
 {
-	/// <summary>
-	/// Steps of an Android export and how far through it they are, by how their line in Rinten's log starts.
-	/// </summary>
-	private static readonly (string Message, float Fraction)[] AndroidSteps =
-	[
-		("Compiling assemblies", 0.45f),
-		("Compiling pictures", 0.5f),
-		("Compiling the engine", 0.55f),
-		("Building manifest", 0.6f),
-		("Copying files", 0.65f),
-		("Baking shaders", 0.75f),
-		("Packaged ", 0.98f),
-	];
-
-	/// <summary>
-	/// How the lines in Rinten's log start that say something of the game didn't make it across.
-	/// </summary>
-	private static readonly string[] AndroidIssues = ["skipped ", "shader waiting on the renderer", "still in their units", "port failed", "-export: "];
-
 	private const int MaxAndroidIssues = 50;
 
 	private readonly List<string> _androidIssues = new();
-	private float _androidProgress;
 
 	/// <summary>
-	/// Makes an apk with Rinten: port a copy of the project into a new one in the temp folder, then have Rinten build that.
-	/// The project itself isn't written to.
+	/// Makes an apk that runs the game on s&amp;box's engine in a headset: engine/Launcher/SandboxAndroid with this game's code
+	/// and content in it. The project itself isn't written to.
 	/// </summary>
 	private async Task RunAndroid()
 	{
-		var rinten = RintenInstall.Open( _exportConfig.RintenPath );
+		var game = Path.GetFullPath( Environment.CurrentDirectory );
+		var launcher = Path.GetFullPath( Path.Combine( game, "..", "engine", "Launcher" ) );
+		if ( !File.Exists( Path.Combine( launcher, "SandboxAndroid", "SandboxAndroid.csproj" ) ) )
+			throw new InvalidOperationException( $"An apk is built with s&box's source code, which isn't in {Path.GetDirectoryName( launcher )}. Export from an editor built from the sbox-public repository" );
+
 		await AndroidTools.Require();
 
-		// Not what ships, Rinten compiles the ported code. Errors in the game's own code are clearer from here.
 		AndroidProgress( "Compiling the game", 0.02f );
 		await Compile();
 
 		foreach ( var package in _exportConfig.CodePackages )
-			AddAndroidIssue( $"The code uses the cloud asset {package}, which Rinten can't download" );
+			await AddCodePackageReference( package );
 
-		// Rinten names a ported project after its folder, and the apk's package id after that: com.rinten.<ident>
-		var workspace = Path.Combine( Path.GetTempPath(), $"sbox-android-{Guid.NewGuid():N}" );
-		var ported = Path.Combine( workspace, Project.Package.Ident );
-		Directory.CreateDirectory( ported );
+		PackageManifest.Errors.ForEach( AddAndroidIssue );
 
-		var source = Path.Combine( workspace, "source" );
-		await Task.Run( () => RintenCode.CopyProject( Project.GetRootPath(), source ) );
+		// Kept for the next export, which then only does what changed. Android's tools don't take long paths, so not in the project
+		var id = AndroidPackageId( Project.Config.Org, Project.Config.Ident );
+		var workspace = Path.Combine( Path.GetTempPath(), "sbox-android", id );
+		Directory.CreateDirectory( workspace );
 
-		// Rinten writes the apk beside the folder it's told to export to, and deletes that folder after. So only the
-		// finished apk goes in the target folder, which can have anything in it.
-		var content = Path.Combine( workspace, "export", "content" );
-		var apk = Path.Combine( workspace, "export", $"{_exportConfig.ExecutableName}.apk" );
-		var target = Path.Combine( Path.GetFullPath( _exportConfig.TargetDir ), Path.GetFileName( apk ) );
-		Directory.CreateDirectory( Path.GetDirectoryName( apk ) );
+		await BuildEngineShaders( game, launcher );
 
-		Logger.Info( $"Porting to {ported}.." );
-		AndroidProgress( "Porting the project to Rinten", 0.05f );
-		await RunRinten( rinten, $"-project \"{Path.Combine( source, Path.GetFileName( Project.ConfigFilePath ) )}\" -port \"{ported}\"" );
+		AndroidProgress( "Compiling the game's shaders for headsets", 0.2f );
+		var shaders = await BuildGameShaders( game, Path.Combine( workspace, "shaders" ) );
 
-		// It exits with 0 whether or not it ported anything
-		var projectFile = Directory.EnumerateFiles( ported, "*.rinproj" ).FirstOrDefault()
-			?? throw new InvalidOperationException( $"Rinten couldn't port the project, see {rinten.LogFile}" );
+		AndroidProgress( "Gathering content", 0.3f );
+		var packed = Path.Combine( workspace, "packed" );
+		await PackAndroid( game, launcher, workspace, packed, shaders );
 
-		WriteAndroidSettings( projectFile, _exportConfig );
+		AndroidProgress( "Building the apk", 0.6f );
+		var apk = await BuildApk( launcher, workspace, packed, id );
+		ValidateApk( apk, packed );
 
-		// Renaming is all that can be done to code: nothing says which of its numbers are distances
-		var codeFiles = await Task.Run( () => RintenCode.Port( source, ported ) );
-		foreach ( var file in Directory.EnumerateFiles( ported, "*.rinproj", SearchOption.AllDirectories ) )
-			DefineRinten( file );
-
-		if ( codeFiles > 0 )
-			AddAndroidIssue( $"{codeFiles} code files only had their namespaces changed. Rinten measures in metres with Y up, not inches with Z up, so distances, speeds and directions in code need their own values in #if RINTEN" );
-
-		Logger.Info( $"Building {target}.." );
-		AndroidProgress( "Opening the ported project in Rinten", 0.4f );
-		var exitCode = await RunRinten( rinten, $"-project \"{projectFile}\" -export android -exportto \"{content}\"" );
-
-		if ( File.Exists( apk ) )
-		{
-			AddAndroidIssue( "Rinten packaged the game itself, which includes the game's source code" );
-		}
-		else
-		{
-			// Exit code 2 is an export with problems, but it's there. Any other and it stopped partway.
-			if ( exitCode != 2 || !File.Exists( Path.Combine( content, Standalone.GamePath, "standalone.manifest.json" ) ) )
-				throw new InvalidOperationException( $"Rinten didn't build the game (exit code {exitCode}), see {rinten.LogFile}. The ported project is in {ported}" );
-
-			_androidIssues.RemoveAll( x => x.StartsWith( "-export: no apk" ) );
-			AndroidProgress( "Building the apk", 0.9f );
-			await PackageAndroid( rinten, projectFile, content, workspace, apk );
-		}
-
-		ValidateApk( apk );
+		var target = Path.Combine( Path.GetFullPath( _exportConfig.TargetDir ), $"{_exportConfig.ExecutableName}.apk" );
 		Directory.CreateDirectory( Path.GetDirectoryName( target ) );
-		File.Copy( apk, target, true );
-
-		try { Directory.Delete( workspace, true ); }
-		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { Logger.Warning( e, $"Couldn't remove {workspace}" ); }
+		await Task.Run( () => File.Copy( apk, target, true ) );
 
 		AndroidProgress( $"Wrote {target}", 1.0f );
 	}
 
 	/// <summary>
-	/// Build the apk from the game Rinten exported to <paramref name="content"/>. Rinten 0.6 fails at this on Windows: it
-	/// quotes a folder that ends in a backslash, which escapes the quote and runs the rest of its arguments together.
+	/// The engine's shaders are lighter in a headset, and compiled the first time a game is exported or when they change.
 	/// </summary>
-	private async Task PackageAndroid( RintenInstall rinten, string projectFile, string content, string workspace, string apk )
+	private async Task BuildEngineShaders( string game, string launcher )
 	{
-		// The game's source and docs, as our own exports leave out. The compiled assemblies are what runs.
-		var assemblies = Path.Combine( content, Standalone.GamePath, ".bin" );
-		foreach ( var file in Directory.EnumerateFiles( assemblies ).Where( x => !x.EndsWith( ".dll", StringComparison.OrdinalIgnoreCase ) ).ToArray() )
-			File.Delete( file );
+		var folder = Path.Combine( launcher, "BorealisAndroid", "Shaders" );
+		var built = new FileInfo( Path.Combine( game, ".source2", "mobile", "built.txt" ) );
+		var sources = Directory.EnumerateFiles( Path.Combine( game, "core", "shaders" ), "*", SearchOption.AllDirectories )
+			.Where( GameSlangShaders.IsSource )
+			.Concat( Directory.EnumerateFiles( folder ) );
 
-		var payload = Path.Combine( workspace, "payload.zip" );
-		await Task.Run( () => ZipFile.CreateFromDirectory( content, payload ) );
+		if ( built.Exists && sources.All( x => File.GetLastWriteTimeUtc( x ) <= built.LastWriteTimeUtc ) ) return;
 
-		var output = Path.Combine( workspace, "package" );
-		var start = new ProcessStartInfo( await AndroidTools.FindDotnet() )
-		{
-			WorkingDirectory = workspace,
-			RedirectStandardOutput = true,
-			UseShellExecute = false,
-			CreateNoWindow = true
-		};
-
-		foreach ( var argument in new[] { "build", rinten.AndroidProject, "-c", "Release", "-f", "net11.0-android", "-nologo", "-o", output } )
-			start.ArgumentList.Add( argument );
-
-		foreach ( var (name, value) in GetPackageProperties( rinten, projectFile, payload ) )
-			start.ArgumentList.Add( $"-p:{name}={value}" );
-
-		using var process = Process.Start( start );
-		var log = await process.StandardOutput.ReadToEndAsync();
-		await process.WaitForExitAsync();
-
-		// Signed with the debug key, which is all a phone needs to install it but not what a store takes
-		var signed = process.ExitCode == 0 ? Directory.EnumerateFiles( output, "*-Signed.apk", SearchOption.AllDirectories ).FirstOrDefault() : null;
-		if ( signed is null )
-		{
-			Logger.Warning( log );
-			throw new InvalidOperationException( $"The apk didn't build (exit code {process.ExitCode}), see the console. The exported game is in {content}" );
-		}
-
-		File.Copy( signed, apk, true );
+		AndroidProgress( "Compiling the engine's shaders for headsets, which takes some minutes the first time", 0.05f );
+		await RunAndroidTool( "The engine's shaders didn't compile", "powershell", folder, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine( folder, "build.ps1" )] );
 	}
 
 	/// <summary>
-	/// What Rinten's Android project is built with.
+	/// Compile the shaders among the game's files against the headset's version of the engine's. Returns the folder they're in,
+	/// by the same paths.
 	/// </summary>
-	private Dictionary<string, string> GetPackageProperties( RintenInstall rinten, string projectFile, string payload )
+	private async Task<string> BuildGameShaders( string game, string folder )
 	{
-		if ( !Project.Config.TryGetMeta( "ControlModes", out ControlModeSettings controlModes ) )
-			controlModes = new();
+		var sources = PackageManifest.Assets.Where( x => x.AbsolutePath is not null && GameSlangShaders.IsSource( x.AbsolutePath ) ).ToArray();
+		var kept = sources.Select( x => Path.GetFullPath( Path.Combine( folder, x.Name ) ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		Directory.CreateDirectory( folder );
 
-		var ident = (string)JsonNode.Parse( File.ReadAllText( projectFile ) )["Ident"];
-
-		return new()
+		foreach ( var old in Directory.EnumerateFiles( folder, "*", SearchOption.AllDirectories ).Where( x => GameSlangShaders.IsSource( x ) && !kept.Contains( x ) ).ToArray() )
 		{
-			["RintenPayloadZip"] = payload,
-			["RintenBin"] = rinten.AndroidBinaries.Replace( '\\', '/' ) + "/",
-			["ApplicationId"] = $"com.rinten.{PackageName( ident )}",
-			["RintenLabel"] = PackageLabel( Project.Config.Title ?? ident ),
-			["RintenOrientation"] = _exportConfig.AndroidOrientation switch
-			{
-				AndroidOrientation.Portrait => "sensorPortrait",
-				AndroidOrientation.Auto => "fullUser",
-				_ => "sensorLandscape"
-			},
-			["RintenVr"] = controlModes.IsVROnly ? "true" : "false",
-			["RintenMicrophone"] = _exportConfig.AndroidMicrophone ? "true" : "false",
-			["AndroidSdkDirectory"] = AndroidTools.FindSdk(),
-			["JavaSdkDirectory"] = AndroidTools.FindJdk(),
-		};
+			File.Delete( old );
+			File.Delete( $"{old}_c" );
+		}
+
+		if ( sources.Length == 0 ) return folder;
+
+		foreach ( var source in sources )
+		{
+			var target = Path.Combine( folder, source.Name );
+			Directory.CreateDirectory( Path.GetDirectoryName( target ) );
+			File.Copy( source.AbsolutePath, target, true );
+		}
+
+		var mobile = Path.Combine( game, ".source2", "mobile", "game" );
+		await RunAndroidTool( "The game's shaders didn't compile for headsets", Path.Combine( mobile, "bin", "managed", "ShaderCompiler.exe" ), mobile, ["-slang", "-assets", folder] );
+		return folder;
 	}
+
+	/// <summary>
+	/// Put the game, and what it uses of the engine's content, in <paramref name="packed"/> as the app expects it.
+	/// </summary>
+	private async Task PackAndroid( string game, string launcher, string workspace, string packed, string shaders )
+	{
+		var code = Path.Combine( workspace, "code" );
+		var made = Path.Combine( workspace, "made" );
+		foreach ( var folder in new[] { code, made } )
+		{
+			if ( Directory.Exists( folder ) ) Directory.Delete( folder, true );
+			Directory.CreateDirectory( folder );
+		}
+
+		foreach ( var (name, contents) in _exportConfig.AssemblyFiles )
+			File.WriteAllBytes( Path.Combine( code, Path.GetFileName( name ) ), (byte[])contents );
+
+		var mobileShaders = Path.Combine( game, ".source2", "mobile", "game", "core" );
+		var list = new StringBuilder();
+		foreach ( var file in PackageManifest.Assets )
+		{
+			var path = file.AbsolutePath;
+			if ( path is null )
+			{
+				if ( file.Contents is null ) continue;
+				path = Path.Combine( made, file.Name );
+				Directory.CreateDirectory( Path.GetDirectoryName( path ) );
+				File.WriteAllBytes( path, file.Contents );
+			}
+
+			if ( GameSlangShaders.IsSource( path ) ) continue;
+			if ( path.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) )
+			{
+				// A headset can't draw with the one that's made for PCs
+				if ( File.Exists( Path.Combine( mobileShaders, file.Name ) ) ) continue;
+				if ( File.Exists( Path.Combine( shaders, file.Name ) ) ) path = Path.Combine( shaders, file.Name );
+				else AddAndroidIssue( $"{file.Name} came without its source, so it couldn't be compiled for headsets. What uses it might not draw" );
+			}
+
+			list.Append( file.Name ).Append( '\t' ).Append( path ).Append( '\n' );
+		}
+
+		var files = Path.Combine( workspace, "files.txt" );
+		File.WriteAllText( files, list.ToString() );
+
+		var dotnet = await AndroidTools.FindDotnet();
+		var project = Path.Combine( launcher, "SandboxAndroid" );
+		await RunAndroidTool( "The content packer didn't build", dotnet, project, ["build", Path.Combine( project, "Packer", "Packer.csproj" ), "-c", "Release", "-nologo", "-v", "q"] );
+
+		var arguments = new List<string> { Path.Combine( project, "Packer", "bin", "Release", "net11.0", "AndroidPacker.dll" ), game, packed, "-project", Project.ConfigFilePath, "-code", code };
+
+		// The project's own too, for what only its code names and publishing leaves out
+		foreach ( var content in new[] { "content", "citizen", "flatgrass" }.Select( x => Path.Combine( game, "addons", x, "Assets" ) ).Append( Project.GetAssetsPath() ).Where( Directory.Exists ) )
+			arguments.AddRange( ["-content", content] );
+
+		// The shaders for headsets go in the place of any other
+		arguments.AddRange( ["-files", files, "-replace", mobileShaders, "-keep", Path.Combine( project, "Content.txt" )] );
+
+		if ( !string.IsNullOrEmpty( _exportConfig.TargetIcon ) )
+		{
+			var icon = Path.Combine( workspace, "icon.png" );
+			using var bitmap = File.Exists( _exportConfig.TargetIcon ) ? Bitmap.CreateFromBytes( File.ReadAllBytes( _exportConfig.TargetIcon ) ) : null;
+			if ( bitmap.IsValid() )
+			{
+				File.WriteAllBytes( icon, bitmap.ToPng() );
+				arguments.AddRange( ["-icon", icon] );
+			}
+			else
+			{
+				AddAndroidIssue( $"Couldn't read the icon {_exportConfig.TargetIcon}, so the app has s&box's" );
+			}
+		}
+
+		await RunAndroidTool( "The content couldn't be packed", dotnet, workspace, arguments );
+	}
+
+	/// <summary>
+	/// Build the app around what's in <paramref name="packed"/>. Returns the apk's path.
+	/// </summary>
+	private async Task<string> BuildApk( string launcher, string workspace, string packed, string id )
+	{
+		static string Folder( string path ) => path.Replace( '\\', '/' ) + "/";
+
+		var output = Path.Combine( workspace, "apk" );
+		if ( Directory.Exists( output ) ) Directory.Delete( output, true );
+
+		await RunAndroidTool( "The apk didn't build", await AndroidTools.FindDotnet(), workspace,
+		[
+			"build", Path.Combine( launcher, "SandboxAndroid", "SandboxAndroid.csproj" ), "-c", "Release", "-nologo", "-v", "q",
+			$"-p:Packed={Folder( packed )}",
+			$"-p:IntermediateOutputPath={Folder( Path.Combine( workspace, "obj" ) )}",
+			$"-p:OutputPath={Folder( output )}",
+			$"-p:ApplicationId={id}",
+			$"-p:ApplicationVersion={AndroidVersion( _exportConfig.BuildDate )}",
+			$"-p:AndroidSdkDirectory={AndroidTools.FindSdk()}",
+			$"-p:JavaSdkDirectory={AndroidTools.FindJdk()}",
+		] );
+
+		// Signed with this PC's debug key, which a headset takes and a store doesn't
+		return Directory.EnumerateFiles( output, "*-Signed.apk", SearchOption.AllDirectories ).FirstOrDefault()
+			?? throw new InvalidOperationException( $"The build made no apk in {output}" );
+	}
+
+	/// <summary>
+	/// The app's id, which has to stay the same for an apk to update the one that's installed.
+	/// </summary>
+	internal static string AndroidPackageId( string org, string ident ) => $"com.sbox.{PackageName( org ?? "local" )}.{PackageName( ident )}";
 
 	/// <summary>
 	/// One part of a package id: lower case letters, digits and underscores, not starting with a digit.
@@ -191,59 +219,57 @@ partial class StandaloneExporter
 	internal static string PackageName( string ident )
 	{
 		var name = string.Concat( ident.ToLowerInvariant().Select( x => char.IsAsciiLetterOrDigit( x ) ? x : '_' ) );
-		return char.IsAsciiLetter( name[0] ) ? name : $"g{name}";
+		return name.Length > 0 && char.IsAsciiLetter( name[0] ) ? name : $"g{name}";
 	}
 
 	/// <summary>
-	/// The name under the icon, without what MSBuild or its list of manifest placeholders would read as something else.
+	/// Android only installs a version over one that isn't newer, so it's the minutes until it was built.
 	/// </summary>
-	internal static string PackageLabel( string title ) => string.Concat( title.Select( x => ";=,%$@\"".Contains( x ) ? ' ' : x ) ).Trim();
+	internal static int AndroidVersion( DateTime built ) => Math.Max( 1, (int)(built.ToUniversalTime() - new DateTime( 2025, 1, 1, 0, 0, 0, DateTimeKind.Utc )).TotalMinutes );
 
 	/// <summary>
-	/// Run Rinten's editor to the end, passing on its log.
+	/// Run a program to its end with its output in the log, and throw with the errors in it if it failed.
 	/// </summary>
-	private async Task<int> RunRinten( RintenInstall rinten, string arguments )
+	private static async Task RunAndroidTool( string problem, string executable, string folder, IEnumerable<string> arguments )
 	{
-		var start = new ProcessStartInfo( rinten.Executable, arguments )
+		var start = new ProcessStartInfo( executable )
 		{
-			WorkingDirectory = Path.GetDirectoryName( rinten.Executable ),
-			UseShellExecute = false
+			WorkingDirectory = folder,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+			CreateNoWindow = true
 		};
 
-		// Our native folder is first in our own path, and has other builds of libraries that Rinten loads
-		var engineDir = Path.GetFullPath( Environment.CurrentDirectory );
-		start.Environment["PATH"] = string.Join( Path.PathSeparator, (Environment.GetEnvironmentVariable( "PATH" ) ?? "")
-			.Split( Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries )
-			.Where( x => !x.Replace( '/', Path.DirectorySeparatorChar ).StartsWith( engineDir, StringComparison.OrdinalIgnoreCase ) ) );
+		foreach ( var argument in arguments ) start.ArgumentList.Add( argument );
 
-		if ( AndroidTools.FindSdk() is { } sdk )
-			start.Environment["ANDROID_HOME"] = sdk;
+		// The editor runs on a .NET of its own, which has no SDK
+		foreach ( var name in start.Environment.Keys.Where( x => x.StartsWith( "DOTNET_ROOT", StringComparison.OrdinalIgnoreCase ) || x.StartsWith( "MSBUILD", StringComparison.OrdinalIgnoreCase ) || x == "DOTNET_HOST_PATH" ).ToArray() )
+			start.Environment.Remove( name );
 
-		var log = new RintenLog( rinten.LogFile, DateTime.Now );
-		using var process = Process.Start( start );
+		// Build servers that outlive the build would keep its output open
+		start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
 
-		while ( !process.HasExited )
+		var lines = new List<string>();
+		void Read( object _, DataReceivedEventArgs e )
 		{
-			await Task.Delay( 250 );
-			log.Read().ForEach( ReadRintenMessage );
+			if ( string.IsNullOrWhiteSpace( e.Data ) ) return;
+			lock ( lines ) lines.Add( e.Data );
 		}
 
-		log.Read().ForEach( ReadRintenMessage );
-		return process.ExitCode;
-	}
+		using var process = new Process { StartInfo = start };
+		process.OutputDataReceived += Read;
+		process.ErrorDataReceived += Read;
+		process.Start();
+		process.BeginOutputReadLine();
+		process.BeginErrorReadLine();
+		await process.WaitForExitAsync();
 
-	private void ReadRintenMessage( string message )
-	{
-		Logger.Info( $"[Rinten] {message}" );
-		message = message.Trim();
+		foreach ( var line in lines ) Logger.Info( line );
+		if ( process.ExitCode == 0 ) return;
 
-		// "port: 30% - Porting Assets/models/thing.vmdl"
-		if ( message.StartsWith( "port: " ) && message.IndexOf( "% - " ) is var percent and > 0 && int.TryParse( message.AsSpan( 6, percent - 6 ), out var ported ) )
-			AndroidProgress( message[(percent + 4)..], 0.05f + ported / 100f * 0.35f );
-		else if ( AndroidIssues.Any( message.StartsWith ) )
-			AddAndroidIssue( message );
-		else if ( AndroidSteps.FirstOrDefault( x => message.StartsWith( x.Message ) ) is { Message: not null } step )
-			AndroidProgress( message.TrimEnd( '.' ), step.Fraction );
+		var errors = lines.Where( x => x.Contains( "error", StringComparison.OrdinalIgnoreCase ) || x.StartsWith( "There's no" ) ).Distinct().Take( 5 ).ToArray();
+		throw new InvalidOperationException( $"{problem} (exit code {process.ExitCode}), see the console.\n{string.Join( "\n", errors.Length > 0 ? errors : lines.TakeLast( 5 ) )}" );
 	}
 
 	private void AddAndroidIssue( string issue )
@@ -256,67 +282,33 @@ partial class StandaloneExporter
 
 	private void AndroidProgress( string operation, float fraction )
 	{
+		Logger.Info( operation );
 		if ( OnProgressChanged is null ) return;
-
-		// A step's line can come up again, like the engine compiling its own projects
-		_androidProgress = Math.Max( _androidProgress, fraction );
 
 		UpdateProgress( new ExportProgress
 		{
-			ProgressFraction = _androidProgress,
+			ProgressFraction = fraction,
 			CurrentOperation = operation,
 			BuildIssues = _androidIssues.ToArray()
 		} );
 	}
 
 	/// <summary>
-	/// Rinten takes the apk's settings from the project's metadata, where its own export page keeps them.
+	/// Fails the export if the apk couldn't start: without its native libraries or some of its content it installs, then closes.
 	/// </summary>
-	internal static void WriteAndroidSettings( string projectFile, ExportConfig config )
-	{
-		var project = JsonNode.Parse( File.ReadAllText( projectFile ) ).AsObject();
-		var metadata = GetObject( project, "Metadata" );
-
-		metadata["Build.ExecutableName"] = config.ExecutableName;
-		metadata["Build.Orientation"] = config.AndroidOrientation.ToString().ToLowerInvariant();
-		metadata["Build.Microphone"] = config.AndroidMicrophone;
-
-		File.WriteAllText( projectFile, project.ToJsonString( new JsonSerializerOptions { WriteIndented = true } ) );
-	}
-
-	/// <summary>
-	/// Compile a ported project, the game or a library of it, with RINTEN defined. Code can tell the engines apart with that.
-	/// </summary>
-	internal static void DefineRinten( string projectFile )
-	{
-		var project = JsonNode.Parse( File.ReadAllText( projectFile ) ).AsObject();
-		var compiler = GetObject( GetObject( project, "Metadata" ), "Compiler" );
-
-		var defines = ((string)compiler["DefineConstants"] ?? "SANDBOX").Split( ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
-		compiler["DefineConstants"] = string.Join( ';', defines.Append( "RINTEN" ).Distinct() );
-
-		File.WriteAllText( projectFile, project.ToJsonString( new JsonSerializerOptions { WriteIndented = true } ) );
-	}
-
-	private static JsonObject GetObject( JsonObject parent, string name )
-	{
-		if ( parent[name] is not JsonObject value )
-			parent[name] = value = new JsonObject();
-
-		return value;
-	}
-
-	/// <summary>
-	/// Fails the export if the apk couldn't start: without its native engine it installs, then closes on its first frame.
-	/// </summary>
-	internal static void ValidateApk( string path )
+	internal static void ValidateApk( string path, string packed )
 	{
 		using var apk = ZipFile.OpenRead( path );
+		var entries = apk.Entries.Select( x => x.FullName ).ToHashSet();
 
-		foreach ( var entry in new[] { "AndroidManifest.xml", "lib/arm64-v8a/librintencore.so" } )
-		{
-			if ( apk.GetEntry( entry ) is null )
-				throw new InvalidDataException( $"{path} has no {entry}, so the game wouldn't start" );
-		}
+		var content = new[] { "core", "game" }.Select( x => Path.Combine( packed, x ) ).Where( Directory.Exists )
+			.SelectMany( x => Directory.EnumerateFiles( x, "*", SearchOption.AllDirectories ) )
+			.Select( x => $"assets/{Path.GetRelativePath( packed, x ).Replace( '\\', '/' )}" );
+
+		var missing = new[] { "AndroidManifest.xml", "lib/arm64-v8a/libsboxportable.so", "lib/arm64-v8a/libsboxaudio.so", "lib/arm64-v8a/libphonon.so", "lib/arm64-v8a/libbox3d.so", "assets/game/project.sbproj" }
+			.Concat( content ).Where( x => !entries.Contains( x ) ).ToArray();
+
+		if ( missing.Length > 0 )
+			throw new InvalidDataException( $"{path} has no {string.Join( ", ", missing.Take( 5 ) )}{(missing.Length > 5 ? $" and {missing.Length - 5} more" : "")}, so the game wouldn't run" );
 	}
 }

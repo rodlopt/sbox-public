@@ -9,25 +9,42 @@ internal sealed unsafe partial class XRSession
 	const int SustainedHigh = 50;
 
 	/// <summary>
+	/// The rates the display can be asked to run at, slowest first; none if it can't be asked.
+	/// </summary>
+	public float[] RefreshRates { get; private set; } = [];
+
+	void ReadRefreshRates()
+	{
+		var enumerate = (delegate* unmanaged< nint, uint, uint*, float*, XrResult >)instance.GetProc( "xrEnumerateDisplayRefreshRatesFB" );
+		uint count = 0;
+		if ( enumerate == null || enumerate( handle, 0, &count, null ) < 0 || count == 0 ) return;
+
+		var rates = new float[count];
+		fixed ( float* p = rates )
+		{
+			if ( enumerate( handle, count, &count, p ) < 0 ) return;
+		}
+
+		RefreshRates = rates.Order().ToArray();
+	}
+
+	/// <summary>
+	/// Ask for one of <see cref="RefreshRates"/>.
+	/// </summary>
+	public bool RequestRefreshRate( float rate )
+	{
+		var request = (delegate* unmanaged< nint, float, XrResult >)instance.GetProc( "xrRequestDisplayRefreshRateFB" );
+		return request != null && RefreshRates.Contains( rate ) && request( handle, rate ) >= 0;
+	}
+
+	/// <summary>
 	/// Ask for a display rate if the headset has it, and for clocks it can hold. Returns what came of it.
 	/// </summary>
 	public string RequestSpeed( float refreshRate )
 	{
-		var text = "";
-		var enumerate = (delegate* unmanaged< nint, uint, uint*, float*, XrResult >)instance.GetProc( "xrEnumerateDisplayRefreshRatesFB" );
-		var request = (delegate* unmanaged< nint, float, XrResult >)instance.GetProc( "xrRequestDisplayRefreshRateFB" );
-		uint count = 0;
-		if ( enumerate == null || request == null || enumerate( handle, 0, &count, null ) < 0 || count == 0 )
-		{
-			text += "the display's rate can't be chosen";
-		}
-		else
-		{
-			var rates = new float[count];
-			fixed ( float* p = rates ) enumerate( handle, count, &count, p );
-			text += $"display rates {string.Join( ", ", rates )}";
-			if ( rates.Contains( refreshRate ) ) text += $", asked for {refreshRate}: {request( handle, refreshRate )}";
-		}
+		ReadRefreshRates();
+		var text = RefreshRates.Length == 0 ? "the display's rate can't be chosen"
+			: $"display rates {string.Join( ", ", RefreshRates )}, {refreshRate} {(RequestRefreshRate( refreshRate ) ? "asked for" : "refused")}";
 
 		var setLevel = (delegate* unmanaged< nint, int, int, XrResult >)instance.GetProc( "xrPerfSettingsSetPerformanceLevelEXT" );
 		if ( setLevel == null ) return $"{text}; clocks can't be asked for";

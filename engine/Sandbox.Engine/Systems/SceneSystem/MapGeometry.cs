@@ -351,7 +351,7 @@ internal sealed class MapGeometry
 			{
 				var groupMesh = groups.Count == 1 && first == 0 ? mesh : new BorealisMesh( mesh.Geometry, mesh.Bounds, [[draws[first]]], [] );
 				var lightmapped = (calls[FirstCall( file, draws[first].Mesh ) + draws[first].DrawCall].Call.Flags & MeshDrawFlags.BakedLightingFromLightmap) != 0;
-				var aggregate = new AggregateObject( groupMesh, fragments.ToArray() )
+				var aggregate = new AggregateObject( groupMesh, fragments.ToArray(), FragmentLevels( mesh, file, calls, fragments, first ) )
 				{
 					Lightmapped = lightmapped,
 					CastShadows = ((ObjectTypeFlags)source.Flags & ObjectTypeFlags.NoShadows) == 0,
@@ -428,6 +428,34 @@ internal sealed class MapGeometry
 			}
 
 			return groups;
+		}
+
+		/// <summary>
+		/// The simpler levels of a group's fragments (<see cref="AggregateObject.Levels"/>), or null when the device picks them itself or
+		/// there are none.
+		/// </summary>
+		static GeneratedLevels[] FragmentLevels( BorealisMesh mesh, ModelFile file, List<(int Mesh, MeshDrawCall Call)> calls, List<AggregateObject.FragmentDraw> fragments, int first )
+		{
+			if ( RenderHost.Current is not { Device: Borealis.Backend.BackendDevice { DrawsCookedLevels: true } } || mesh.Geometry is null ) return null;
+
+			var draws = mesh.DrawsForLod( 0 );
+			var index = draws[first].Mesh;
+			var bound = calls[FirstCall( file, index ) + draws[first].DrawCall].Call.IndexBuffer;
+			var size = Math.Max( file.Meshes[index].IndexBuffers[bound.Buffer].Size, 1 );
+			var known = new Dictionary<(uint First, uint Count), GeneratedLevels>();
+			foreach ( var draw in draws )
+			{
+				var call = calls[FirstCall( file, draw.Mesh ) + draw.DrawCall].Call;
+				if ( draw.Mesh != index || call.IndexBuffer.Buffer != bound.Buffer ) continue;
+				var levels = mesh.Geometry.LevelsFor( draw );
+				if ( levels.Ranges.Length == 0 ) continue;
+
+				// Relative to what the group's first draw binds, as the fragments' own ranges are
+				var shift = (call.IndexBuffer.Offset - bound.Offset) / size;
+				known[((uint)(call.StartIndex + shift), (uint)call.IndexCount)] = new GeneratedLevels( [.. levels.Ranges.Select( x => (x.StartIndex + shift, x.IndexCount) )], levels.Errors );
+			}
+
+			return known.Count == 0 ? null : [.. fragments.Select( x => known.GetValueOrDefault( (x.Args.FirstIndex, x.Args.IndexCount) ) )];
 		}
 
 		/// <summary>

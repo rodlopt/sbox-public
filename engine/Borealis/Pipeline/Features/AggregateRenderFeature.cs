@@ -102,6 +102,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		var objectExtents = world.BoundsExtents;
 		var occlusion = !shadow && Occlusion is { CullsFragments: true } culler ? culler : null;
 		var holds = state.Resident?.Holds;
+		var levels = new LevelChoice( pass );
 
 		foreach ( var index in CollectionsMarshal.AsSpan( visible ) )
 		{
@@ -140,8 +141,15 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 				if ( shadow && (fragments[i].Flags & FragmentFlags.DoNotCastShadows) != 0 ) continue;
 				if ( !textureSizes.TrySizeFragment( frustum, size, fragments[i].UvDensity, centers[i], extents[i], viewCamera, objectFallback, out var requested ) ) continue;
 
-				args[argCount++] = fragments[i].Args;
-				indices += fragments[i].Args.IndexCount;
+				ref var fragment = ref args[argCount++];
+				fragment = fragments[i].Args;
+				if ( (uint)i < (uint)aggregate.Levels.Length && aggregate.Levels[i] is { Ranges.Length: > 0 } simpler )
+				{
+					var level = levels.Choose( simpler, centers[i], extents[i], ref aggregate.KeptLevels[i] );
+					if ( level > 0 ) (fragment.FirstIndex, fragment.IndexCount) = ((uint)simpler.Ranges[level - 1].StartIndex, (uint)simpler.Ranges[level - 1].IndexCount);
+				}
+
+				indices += fragment.IndexCount;
 				textureSize = MathF.Max( textureSize, requested );
 			}
 
@@ -155,6 +163,56 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 
 		// Sort by material similarity to reuse bindings (CBaseSceneObjectDesc::BindMaterial).
 		batches.Sort( ByKey );
+	}
+
+	/// <summary>
+	/// Picks the simplest level of a fragment whose error is under what a view can show, as <see cref="MeshRenderFeature.ChooseLevel"/>
+	/// does for a mesh.
+	/// </summary>
+	readonly struct LevelChoice
+	{
+		readonly Vector3 camera;
+		readonly bool shadow;
+
+		// The error allowed, in units: this much for each unit away, and what a shadow map can't show
+		readonly float perUnit, least;
+
+		public LevelChoice( ViewPass pass )
+		{
+			var root = pass.Root ?? pass.View;
+			var pixels = RenderHost.Current.Device.LevelPixels;
+			var tanHalfFov = MathF.Tan( root.FieldOfView.DegreeToRadian() * 0.5f );
+			var width = root.Viewport.Width * root.LodScale;
+			shadow = pass.IsShadow;
+			camera = root.Position;
+			perUnit = pixels > 0 && width > 0 && tanHalfFov > 0 ? pixels * 2 * tanHalfFov / width : 0;
+
+			// A lamp's shadows are kept as they were when the camera was elsewhere. The sun's are drawn around it each time
+			if ( shadow && pass.View.Orthographic ) least = RenderHost.Current.Device.LevelTexels * pass.View.OrthoSize.x / MathF.Max( pass.View.Viewport.Width, 1 );
+			else if ( shadow ) perUnit = 0;
+		}
+
+		public int Choose( GeneratedLevels levels, Vector3 center, Vector3 extents, ref byte kept )
+		{
+			if ( perUnit <= 0 ) return 0;
+			var outside = Vector3.Max( (center - camera).Abs() - extents, Vector3.Zero );
+			var allowed = MathF.Max( outside.Length * perUnit, least ) / MathF.Max( extents.Length, 0.001f );
+			if ( shadow ) return Under( levels.Errors, allowed );
+
+			// Coarser only once it's well under, so that it doesn't go back and forth
+			var level = Math.Min( kept, levels.Errors.Length );
+			if ( level > 0 && levels.Errors[level - 1] > allowed ) level = Under( levels.Errors, allowed );
+			else level = Math.Max( level, Under( levels.Errors, allowed * MeshRenderFeature.LevelHysteresis ) );
+			kept = (byte)level;
+			return level;
+		}
+
+		static int Under( float[] errors, float allowed )
+		{
+			var level = errors.Length;
+			while ( level > 0 && errors[level - 1] > allowed ) level--;
+			return level;
+		}
 	}
 
 	/// <summary>

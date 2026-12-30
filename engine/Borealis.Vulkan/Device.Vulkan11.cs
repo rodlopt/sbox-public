@@ -18,9 +18,30 @@ public sealed unsafe partial class Device
 	internal bool FixedRenderState => fixedRenderState && !pipelineLibraries;
 
 	bool fixedRenderState;
+	bool usesDensityMaps;
 
 	/// <summary>What rendering scopes are made of without dynamic rendering; null with it.</summary>
 	internal RenderPasses RenderPasses { get; private set; }
+
+	/// <summary>Whether the edges of a headset's eyes can be drawn with fewer pixels (<see cref="DeviceOptions.CoarserEdges"/>).</summary>
+	public bool DrawsCoarserEdges => RenderPasses?.Maps is not null;
+
+	/// <summary>Whether they are, from the next pass on. True from the start where they can be.</summary>
+	public bool CoarserEdges
+	{
+		get => RenderPasses?.Maps is { Coarser: true };
+		set
+		{
+			if ( RenderPasses?.Maps is { } maps ) maps.Coarser = value;
+		}
+	}
+
+	/// <summary>
+	/// Draw the edges of targets of this size with fewer pixels, where the lenses of a headset blur them. An eye looks straight
+	/// ahead <paramref name="center"/> beside the middle of its picture, 1 being its edge. Waits for the GPU the first time
+	/// for a size. Does nothing without <see cref="DrawsCoarserEdges"/>.
+	/// </summary>
+	public void SetEye( int width, int height, float center ) => RenderPasses?.Maps?.SetEye( (uint)width, (uint)height, center );
 
 	/// <summary>
 	/// The struct an extension's features are in (<paramref name="Extension"/> null: Vulkan 1.1's own), and where each is in

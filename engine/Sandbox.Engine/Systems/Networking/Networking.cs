@@ -706,7 +706,7 @@ public static partial class Networking
 		if ( token.IsCancellationRequested )
 			return false;
 
-		var socket = await SteamLobbySocket.Create( config );
+		NetworkSocket socket = PeerNetwork.Enabled ? PeerLobbySocket.Create( config ) : await SteamLobbySocket.Create( config );
 		if ( socket is null )
 		{
 			if ( token.IsCancellationRequested )
@@ -1150,6 +1150,8 @@ public static partial class Networking
 
 	static async Task<ConnectResult> JoinSteamLobbyServerCore( ulong steamid, int retries, CancellationToken token )
 	{
+		if ( PeerNetwork.Enabled ) return await JoinPeerLobby( steamid, retries, token );
+
 		SteamLobbySocket lobbySocket = null;
 
 		// attempt to join the lobby, allowing for the possibility that the lobby doesn't exist yet because the host is still setting up.
@@ -1236,6 +1238,46 @@ public static partial class Networking
 		var error = lobbySocket.DescribeConnectionFailure( timer.Elapsed.TotalSeconds );
 		Disconnect();
 		return ConnectResult.Fail( error );
+	}
+
+	/// <summary>
+	/// Join a lobby where there's no Steam, see <see cref="PeerNetwork"/>.
+	/// </summary>
+	static async Task<ConnectResult> JoinPeerLobby( ulong id, int retries, CancellationToken token )
+	{
+		for ( var count = 1; ; count++ )
+		{
+			var (refusal, socket, error) = await PeerLobbySocket.Join( id, token );
+			if ( token.IsCancellationRequested || System is not null || socket is null && error is null )
+			{
+				socket?.Dispose();
+				return ConnectResult.Interrupted;
+			}
+
+			if ( socket is null )
+			{
+				// Looking for it takes a few seconds already, so not as often as with Steam
+				if ( refusal == PeerLobbies.Refusal.NotFound && count < Math.Min( retries, 3 ) ) continue;
+				return ConnectResult.Fail( error );
+			}
+
+			LoadingScreen.Title = "Joined lobby";
+			LaunchArguments.Reset();
+
+			NetworkSystem system;
+			lock ( NetworkThreadLock )
+			{
+				System = system = new( "lobbyclient", IGameInstanceDll.Current.TypeLibrary );
+				System.AddSocket( socket );
+			}
+
+			if ( await AwaitSuccessfulConnection( token, InitialConnectionTimeout ) ) return ConnectResult.Ok;
+			if ( system.FailureReason is { } failure ) return ConnectResult.Fail( failure );
+			token.ThrowIfCancellationRequested();
+			if ( !ReferenceEquals( System, system ) ) return ConnectResult.Interrupted;
+			Disconnect();
+			return ConnectResult.Fail( "Joined the lobby, but its host didn't start the game's handshake." );
+		}
 	}
 
 	static void OnTryConnect( string address )

@@ -857,7 +857,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 
 		Hold( mesh );
 
-		var aggregate = new AggregateObject( mesh, FragmentDraws( source, model, mesh ) );
+		var aggregate = new AggregateObject( mesh, FragmentDraws( source, model, mesh ), FragmentLevels( source, mesh ) );
 		if ( source.LightProbeHandshake != 0 )
 		{
 			aggregateProbes.Add( aggregate, source.LightProbeHandshake );
@@ -914,6 +914,20 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 		}
 
 		return draws;
+	}
+
+	/// <summary>The simpler levels of an aggregate's fragments (<see cref="AggregateObject.Levels"/>), or null when the device picks them itself.</summary>
+	static GeneratedLevels[] FragmentLevels( SceneAggregateObject source, RenderMesh mesh )
+	{
+		if ( RenderHost.Current is not { Device: Borealis.Backend.BackendDevice { DrawsCookedLevels: true } } || mesh.Geometry is null ) return null;
+
+		var levels = new GeneratedLevels[source.Fragments.Length];
+		foreach ( var draw in mesh.Draws )
+		{
+			if ( draw.Mesh == 0 && (uint)draw.DrawCall < (uint)levels.Length ) levels[draw.DrawCall] = mesh.Geometry.LevelsFor( draw );
+		}
+
+		return levels;
 	}
 
 	/// <summary>

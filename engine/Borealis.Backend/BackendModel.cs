@@ -2,6 +2,7 @@ using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Models;
 using Borealis.Shaders;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -216,6 +217,8 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	internal override GeneratedLevels LevelsFor( in RenderMesh.Draw draw )
 	{
 		var (mesh, call) = (draw.Mesh, draw.DrawCall);
+		if ( device.DrawsCookedLevels )
+			return (uint)mesh < (uint)levels.Length && (uint)call < (uint)levels[mesh].Length && draw.Material?.PlacesVertices != true ? levels[mesh][call] ?? GeneratedLevels.None : GeneratedLevels.None;
 		if ( !device.MeshLods || device.LodStore is not { } store || File.LodCount > 1 || (uint)mesh >= (uint)draws.Length || (uint)call >= (uint)draws[mesh].Length ) return GeneratedLevels.None;
 		if ( levels[mesh][call] is { } known ) return known;
 
@@ -306,13 +309,54 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	}
 
 	/// <summary>
+	/// An index buffer's data, with the levels cooked for its draws after it when the device draws those
+	/// (<see cref="BackendDevice.DrawsCookedLevels"/>). They're noted in <see cref="levels"/>.
+	/// </summary>
+	byte[] WithCookedLevels( ModelMesh mesh, int index )
+	{
+		var source = mesh.IndexBuffers[index];
+		if ( !device.DrawsCookedLevels || !GeneratesLevels || File.LodCount > 1 || source.Meshlets is not { Lods: not null } cooked || Animated( mesh ) ) return source.Data;
+
+		var data = new MemoryStream();
+		data.Write( source.Data );
+		for ( int d = 0; d < mesh.DrawCalls.Count; d++ )
+		{
+			var call = mesh.DrawCalls[d];
+			if ( call.IndexBuffer.Buffer != index || call.VertexBuffers.Count == 0 ) continue;
+			var vertices = mesh.VertexBuffers[call.VertexBuffers[0].Buffer];
+			var bound = call.IndexBuffer.Offset / source.Size;
+			var made = cooked.FindLevels( bound + call.StartIndex, call.IndexCount, vertices, call.VertexBuffers[0].Offset / Math.Max( vertices.Stride, 1 ) + call.BaseVertex );
+			if ( made is null || made.Buffers.Count == 0 ) continue;
+
+			var ranges = new (int StartIndex, int IndexCount)[made.Buffers.Count];
+			for ( int k = 0; k < ranges.Length; k++ )
+			{
+				// Relative to what the draw binds, as its own start is
+				ranges[k] = ((int)(data.Length / source.Size) - bound, made.Buffers[k].Count);
+				var bytes = made.Buffers[k].Data;
+				if ( source.Size == 4 ) data.Write( bytes );
+				else
+				{
+					var narrow = new ushort[bytes.Length / 4];
+					for ( int i = 0; i < narrow.Length; i++ ) narrow[i] = (ushort)BitConverter.ToUInt32( bytes, i * 4 );
+					data.Write( MemoryMarshal.AsBytes( narrow.AsSpan() ) );
+				}
+			}
+
+			levels[mesh.Index][d] = new GeneratedLevels( ranges, [.. made.Errors] );
+		}
+
+		return data.ToArray();
+	}
+
+	/// <summary>
 	/// A draw adds BaseVertex after fetching each index. Only the stored values need to fit, even on a mesh with more
 	/// than 65,536 vertices. Leave the CPU source in its original format for the meshlet and LOD workers.
 	/// </summary>
 	(BufferHandle Buffer, int PageSlot, uint First, IndexFormat Format) UploadIndices( ModelMesh mesh, int index, GpuDrivenTables tables, bool skinned )
 	{
 		var source = mesh.IndexBuffers[index];
-		var data = source.Data;
+		var data = WithCookedLevels( mesh, index );
 		if ( source.Size != 4 ) return Upload( data, IndexFormat.UInt16 );
 		var wide = MemoryMarshal.Cast<byte, uint>( data );
 		if ( wide.IsEmpty || wide.ContainsAnyExceptInRange( 0u, (uint)ushort.MaxValue ) ) return Upload( data, IndexFormat.UInt32 );
@@ -443,11 +487,11 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 			if ( !skinned ) rigidVertexSlots[m] = vertexBuffers.Select( x => x.PageSlot ).ToArray();
 
 			var indexBuffers = new (BufferHandle Buffer, int PageSlot, uint First, IndexFormat Format)[mesh.IndexBuffers.Count];
+			levels[m] = new GeneratedLevels[mesh.DrawCalls.Count];
 			for ( int i = 0; i < indexBuffers.Length; i++ ) indexBuffers[i] = UploadIndices( mesh, i, indexTables, skinned );
 
 			draws[m] = new DrawGeometry[mesh.DrawCalls.Count];
 			meshletRequested[m] = new int[mesh.DrawCalls.Count];
-			levels[m] = new GeneratedLevels[mesh.DrawCalls.Count];
 			vertexCacheDraws[m] = skinned ? new VertexCacheDraw?[mesh.DrawCalls.Count] : null;
 			var firstVertexId = 0;
 			var cacheIds = modelIds[m];

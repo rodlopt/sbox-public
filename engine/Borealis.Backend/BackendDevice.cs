@@ -1359,7 +1359,22 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	}
 
 	/// <inheritdoc/>
-	internal override float LevelPixels => MeshLods && LodStore is not null ? LodPixels : 0;
+	internal override float LevelPixels => DrawsCookedLevels || MeshLods && LodStore is not null ? LodPixels : 0;
+
+	/// <inheritdoc/>
+	internal override float LevelTexels => DrawsCookedLevels ? 1 : 0;
+
+	/// <summary>
+	/// Bind each surface draw's material as a uniform buffer (<see cref="Borealis.Slang.MaterialUniforms"/>): for a device that
+	/// draws CPU-driven and is slow to read storage buffers. Set before the first surface shader is made.
+	/// </summary>
+	public bool MaterialUniforms { get; set; }
+
+	/// <summary>
+	/// Draw the levels cooked into models (<see cref="Borealis.Source2.Models.MeshletCooker.CookLevels"/>), kept after their indices, and make none:
+	/// for a device that draws CPU-driven and can't simplify meshes itself. Set before loading models.
+	/// </summary>
+	public bool DrawsCookedLevels { get; set; }
 
 	/// <inheritdoc/>
 	internal override int LevelsVersion => lodStore?.PublishVersion ?? 0;
@@ -1407,7 +1422,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	{
 		get
 		{
-			if ( !GeneratedLods || gpuDrivenTables is null || gpuDrivenTables.LevelRoom <= 0 ) return null;
+			if ( !GeneratedLods || DrawsCookedLevels || gpuDrivenTables is null || gpuDrivenTables.LevelRoom <= 0 ) return null;
 			if ( Volatile.Read( ref lodStoreTried ) ) return lodStore;
 			lock ( meshletStoreLock )
 			{

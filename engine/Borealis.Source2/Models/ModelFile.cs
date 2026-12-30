@@ -312,6 +312,16 @@ public sealed partial class ModelFile
 			meshCount = Math.Max( meshCount, index + 1 );
 		}
 
+		// Levels added to a compiled model (MeshletCooker.CookLevels) aren't named by its control data: a block for each mesh in order
+		var levelBlocks = new Dictionary<int, int>();
+		if ( embedded.Count > 0 && embedded.Values.All( x => Kv.Number( x.Get( "meshlet_block" ), -1 ) < 0 ) )
+		{
+			var added = Enumerable.Range( 0, blocks.Count ).Where( x => blocks[x].Type == CookedMeshlets.BlockName ).ToArray();
+			var order = Kv.Objects( control.Get( "embedded_meshes" ) ).Select( x => (int)Kv.Number( x.Get( "mesh_index" ) ?? x.Get( "m_nMeshIndex" ), -1 ) ).ToArray();
+			if ( added.Length == order.Length )
+				for ( int i = 0; i < added.Length; i++ ) levelBlocks[order[i]] = added[i];
+		}
+
 		var meshes = new ModelMesh[meshCount];
 		var reread = again is null ? null : new Reread( again );
 		for ( int i = 0; i < meshes.Length; i++ )
@@ -330,7 +340,7 @@ public sealed partial class ModelFile
 				var vbibBlock = supplied is null ? Block( resource, blocks, vbib, "MBUF", meshName ) : default;
 				var morphBlock = (int)Kv.Number( info.Get( "morph_block" ) ?? info.Get( "m_nMorphBlock" ), -1 );
 				var morphs = morphBlock >= 0 ? ReadMorphs( Block( resource, blocks, morphBlock, "MRPH", meshName ) ) : meshMorphs?.Invoke( i );
-				var meshletBlock = info.Get( "meshlet_block" );
+				var meshletBlock = levelBlocks.TryGetValue( i, out var added ) ? added : info.Get( "meshlet_block" );
 				var meshlets = Kv.Number( meshletBlock, -1 ) >= 0 ? Block( resource, blocks, meshletBlock, CookedMeshlets.BlockName, meshName ) : default;
 				Func<ReadOnlyMemory<byte>> againBuffers = reread is null ? null : () => EmbeddedBlock( reread, vbib, "MBUF", meshName );
 				Func<ReadOnlyMemory<byte>> againMeshlets = reread is null || meshlets.IsEmpty ? null : () => EmbeddedBlock( reread, meshletBlock, CookedMeshlets.BlockName, meshName );

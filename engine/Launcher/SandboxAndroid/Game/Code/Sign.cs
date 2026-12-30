@@ -12,7 +12,7 @@ public sealed class Sign : Component
 	{
 		frames++;
 		if ( written < 0.5f ) return;
-		Text.Text = $"s&box scene\n{frames / written:0} fps\n{Scene.GetAllComponents<Rigidbody>().Count( x => !x.Sleeping )} bodies awake\n{Scene.GetAllComponents<Dropper>().Sum( x => x.Drops )} drops";
+		Text.Text = $"s&box scene\n{frames / written:0} fps\n{Scene.GetAllComponents<Rigidbody>().Count( x => !x.Sleeping )} bodies awake\n{Scene.GetAllComponents<Dropper>().Sum( x => x.Drops )} drops\n{Multiplayer.Status}";
 		(written, frames) = (0, 0);
 	}
 }

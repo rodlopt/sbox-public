@@ -17,6 +17,9 @@ public static partial class Networking
 		if ( system.Sockets.OfType<SteamLobbySocket>().FirstOrDefault() is { } lobby )
 			return $"+connect {lobby.LobbySteamId}";
 
+		if ( system.Sockets.OfType<PeerLobbySocket>().FirstOrDefault() is { } peers )
+			return $"+connect {peers.Id}";
+
 		if ( system.Connection is SteamNetwork.IpConnection or SteamNetwork.IdConnection )
 			return $"+connect {system.Connection.Address}";
 

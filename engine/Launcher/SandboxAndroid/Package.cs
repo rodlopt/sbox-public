@@ -10,9 +10,26 @@ internal static class Package
 	const string Assets = "assets/";
 
 	/// <summary>
-	/// What the packer makes: the engine's content and the game's.
+	/// What the packer makes, the engine's content and the game's, and what a run of the game before left (<see cref="MakeReady"/>).
 	/// </summary>
-	static readonly string[] folders = ["core", "game"];
+	static readonly string[] folders = ["core", "game", Ready];
+
+	const string Ready = "ready";
+
+	/// <summary>
+	/// The game's project file, and the names of its assemblies.
+	/// </summary>
+	public const string Project = "game/project.sbproj", Code = "game/code.txt";
+
+	/// <summary>
+	/// Where shaders made for their pipelines are kept (<see cref="BorealisAndroid.ShaderSpecializer"/>).
+	/// </summary>
+	public const string Shaders = "shaders";
+
+	/// <summary>
+	/// Where the renderer keeps its pipelines from run to run.
+	/// </summary>
+	const string Pipelines = ".source2/borealispipelines";
 
 	public static void Unpack( string files, Action<string> log )
 	{
@@ -44,8 +61,32 @@ internal static class Package
 			}
 		} );
 
+		MakeReady( files );
 		if ( entries.Length == 0 ) throw new InvalidDataException( "There's no content in the apk" );
 		File.WriteAllText( stamp, version );
 		log( $"Unpacked {entries.Length} files, {bytes >> 20} MB" );
+	}
+
+	/// <summary>
+	/// Start from the shaders and the list of pipelines in the apk, if it has them. Those of the version before aren't what
+	/// this one draws with, and each on the list would be compiled again.
+	/// </summary>
+	static void MakeReady( string files )
+	{
+		var (ready, shaders, pipelines) = (Path.Combine( files, Ready ), Path.Combine( files, Shaders ), Path.Combine( files, Pipelines ));
+		foreach ( var old in new[] { shaders, pipelines }.Where( Directory.Exists ) ) Directory.Delete( old, true );
+		if ( !Directory.Exists( ready ) ) return;
+
+		if ( Directory.Exists( Path.Combine( ready, Shaders ) ) ) Directory.Move( Path.Combine( ready, Shaders ), shaders );
+
+		// It names shaders by where they were when it was made, which pack.ps1 makes relative
+		var list = Path.Combine( ready, "surface-pipelines.txt" );
+		if ( File.Exists( list ) )
+		{
+			Directory.CreateDirectory( pipelines );
+			File.WriteAllLines( Path.Combine( pipelines, "surface-pipelines.txt" ), File.ReadLines( list ).Select( x => x.Contains( '\t' ) ? $"{files}/{x}" : x ) );
+		}
+
+		Directory.Delete( ready, true );
 	}
 }

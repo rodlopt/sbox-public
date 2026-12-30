@@ -18,7 +18,7 @@ internal sealed unsafe class ShaderSpecializer
 	/// <summary>
 	/// Change when what's made does, to not use what the last one made.
 	/// </summary>
-	const int Version = 4;
+	const int Version = 6;
 
 	/// <summary>
 	/// The surface shaders' constant for what to leave out (kMobileOff, Shaders/mobile-shaders.patch).
@@ -107,6 +107,7 @@ internal sealed unsafe class ShaderSpecializer
 			var made = Run( spirv, off == 0 ? constants : [.. constants, new SpecializationConstant( PartsOff, off )], way == Way.Trimmed ? 0 : 1 );
 			if ( pixel && way != Way.Trimmed && made is not null && WithoutTurns( made ) is { } straight ) made = Run( straight, [], 1 ) ?? made;
 			if ( way == Way.NoNonUniform && made is not null ) made = WithoutNonUniform( made );
+			if ( pixel && way != Way.Trimmed && made is not null ) made = HalfPrecision.Mark( made );
 			log( $"Shader {key[..8]}: {spirv.Length / 1024.0:0.0} KB, {(made is null ? "couldn't be specialized" : $"{made.Length / 1024.0:0.0} KB specialized")} in {Stopwatch.GetElapsedTime( start ).TotalSeconds:0.0} s" );
 			if ( made is null ) return null;
 

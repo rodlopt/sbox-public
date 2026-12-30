@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>disable</Nullable>
+		<LangVersion>preview</LangVersion>
+		<AssemblyName>sbox-lobby-server</AssemblyName>
+		<RootNamespace>Sandbox.Network</RootNamespace>
+		<!-- CA2000: writers to memory have nothing to dispose -->
+		<NoWarn>$(NoWarn);CA2000</NoWarn>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="..\..\Sandbox.Engine\Systems\Networking\Transports\Peer\PeerProtocol.cs" Link="PeerProtocol.cs" />
+	</ItemGroup>
+
+</Project>

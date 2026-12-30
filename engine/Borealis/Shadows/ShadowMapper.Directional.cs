@@ -103,6 +103,11 @@ internal partial class ShadowMapper
 	internal bool HasLead;
 
 	/// <summary>
+	/// Whether <see cref="Lead"/> sees everything this view does (<see cref="RenderView.CascadesForSeesAll"/>).
+	/// </summary>
+	internal bool LeadSeesAll;
+
+	/// <summary>
 	/// Whether <paramref name="view"/> is the view <paramref name="fit"/> describes, in everything its cascades depend on.
 	/// </summary>
 	static bool SameView( in ShadowViewInfo fit, in ShadowViewInfo view )
@@ -544,7 +549,7 @@ internal partial class ShadowMapper
 			cascades[^1] = FitFarCascade( far, fit, light, staticFilter, new RenderWorldChanges( light.StaticChanges, light.SettledChanges ), extend ? farClip : fittedDistance, extend, out farFit );
 		}
 
-		var culled = CullsByReceivers && !leading && !fit.IsReflection && !FreezeFarCascade;
+		var culled = CullsByReceivers && (!leading || LeadSeesAll) && !fit.IsReflection && !FreezeFarCascade;
 
 		for ( int i = 0; i < cascades.Length; i++ )
 		{

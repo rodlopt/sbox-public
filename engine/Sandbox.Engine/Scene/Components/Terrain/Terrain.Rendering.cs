@@ -85,7 +85,7 @@ public partial class Terrain
 			Camera = _clipCameraLocal,
 			ProjectionScale = scale,
 			Orthographic = orthographic,
-			PixelError = LodPixelError,
+			PixelError = LodPixelError * MobileRendering.TerrainPixels,
 		};
 	}
 

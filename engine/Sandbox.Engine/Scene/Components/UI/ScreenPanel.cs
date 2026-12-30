@@ -128,9 +128,17 @@ public sealed class ScreenPanel : Component, IRootPanelComponent
 		rootPanel.ScaleStrategy = ScaleStrategy;
 	}
 
+	/// <summary>
+	/// Draw it in the scene, with its top left corner at <paramref name="corner"/>, rather than on the screen. A headset has none.
+	/// </summary>
+	internal void DrawInWorld( Transform? corner )
+	{
+		if ( rootPanel.IsValid() ) rootPanel.DrawInWorld( Scene.SceneWorld, corner );
+	}
+
 	internal void Render()
 	{
-		if ( !rootPanel.IsValid() ) return;
+		if ( !rootPanel.IsValid() || rootPanel.InWorld ) return;
 		if ( HideInScreenshots && ScreenshotService.IsCapturing ) return;
 
 		rootPanel.Render();
@@ -144,6 +152,39 @@ class GameRootPanel : RootPanel
 	public ScreenPanel.AutoScale ScaleStrategy;
 
 	override public bool IsWorldPanel => false;
+
+	// The mouse still finds it where it'd be on the screen
+	ScenePanelObject worldObject;
+	internal bool InWorld => worldObject.IsValid();
+	internal override Matrix? WorldMatrix => InWorld ? ScenePanelObject.BuildPanelToWorldMatrix( worldObject.Transform ) : null;
+	internal override void PrepareForDraw() => worldObject?.BuildCommandList();
+
+	internal void DrawInWorld( SceneWorld world, Transform? corner )
+	{
+		if ( corner is not { } at )
+		{
+			worldObject?.Delete();
+			worldObject = null;
+			return;
+		}
+
+		if ( !InWorld )
+		{
+			worldObject = new ScenePanelObject( world, this ) { RenderLayer = SceneRenderLayer.OverlayWithoutDepth };
+			worldObject.Flags.IsOpaque = false;
+			worldObject.Flags.IsTranslucent = true;
+		}
+
+		worldObject.Transform = at;
+		worldObject.Bounds = BBox.FromPositionAndSize( at.Position, 1000 );
+	}
+
+	public override void OnDeleted()
+	{
+		base.OnDeleted();
+		worldObject?.Delete();
+		worldObject = null;
+	}
 
 	/// <summary>
 	/// What it's laid out on - the whole screen, or a camera's own target. Scaled from this, not the safe area, so

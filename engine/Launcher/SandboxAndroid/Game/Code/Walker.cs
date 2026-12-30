@@ -22,6 +22,7 @@ public sealed class Walker : Component
 		middle = WorldPosition;
 		angle = WorldRotation.Yaw().DegreeToRadian();
 		untilJump = JumpEvery;
+		Body.OnFootstepEvent += step => Steps.Play( GameObject, step.Transform.Position, step.FootId == 0, step.Volume );
 	}
 
 	protected override void OnUpdate()

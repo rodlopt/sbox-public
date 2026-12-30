@@ -1274,6 +1274,7 @@ internal sealed class SurfaceProgram : IDisposable
 
 	public SurfaceProgram( BackendDevice device, CompiledShader compiled )
 	{
+		if ( device.MaterialUniforms ) compiled = MaterialUniforms.Convert( compiled );
 		this.device = device;
 		Compiled = compiled;
 		LayoutHash = compiled.Material.Hash();
@@ -1335,7 +1336,7 @@ internal sealed class SurfaceProgram : IDisposable
 
 	static BindingType Type( ShaderBinding binding ) => binding.Kind switch
 	{
-		BindingKind.ConstantBuffer or BindingKind.Globals => BindingType.UniformBuffer,
+		BindingKind.ConstantBuffer or BindingKind.Globals or BindingKind.MaterialRecord => BindingType.UniformBuffer,
 		BindingKind.Buffer or BindingKind.MaterialRecords => BindingType.StorageBuffer,
 		BindingKind.Sampler => BindingType.Sampler,
 		BindingKind.StorageTexture => BindingType.StorageTexture,
@@ -2344,7 +2345,7 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 	}
 
 	readonly Dictionary<SurfaceMaterial, Written> written = new( ReferenceEqualityComparer.Instance );
-	readonly GrowingTable table = new( gpu, "Borealis surface material records", MinimumSize );
+	readonly GrowingTable table = new( gpu, "Borealis surface material records", MinimumSize, usage: BufferUsage.Storage | BufferUsage.Uniform );
 	long used, frame;
 
 	/// <summary>Frames a record goes undrawn before it counts as unused.</summary>
@@ -2397,6 +2398,9 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 			var bytes = (Math.Max( material.RecordSize, 4 ) + 15) & ~15;
 			if ( !table.Buffer.IsValid || used + bytes > table.Size ) Grow( used + bytes );
 
+			// A stage may be bound to it as a uniform buffer
+			bytes = (bytes + gpu.Capabilities.UniformAlignment - 1) / gpu.Capabilities.UniformAlignment * gpu.Capabilities.UniformAlignment;
+			if ( used + bytes > table.Size ) Grow( used + bytes );
 			var offset = (uint)used;
 			Span<byte> record = stackalloc byte[bytes];
 			record.Clear();

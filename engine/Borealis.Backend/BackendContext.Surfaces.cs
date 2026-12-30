@@ -118,7 +118,7 @@ internal sealed partial class BackendContext
 		}
 
 		uncompressedTangentFrame = geometry.UncompressedTangentFrame;
-		var record = device.Surfaces.Records.Offset( material, out drawRecords );
+		var record = drawRecord = device.Surfaces.Records.Offset( material, out drawRecords );
 
 		// Both stages share the same view and attribute epoch.
 		NextPassState( device.MaterialCache );
@@ -554,7 +554,7 @@ internal sealed partial class BackendContext
 			{
 				names[i] = stage.Bindings[i].Kind switch
 				{
-					BindingKind.Sampler or BindingKind.MaterialRecords or BindingKind.StorageTexture => false,
+					BindingKind.Sampler or BindingKind.MaterialRecords or BindingKind.MaterialRecord or BindingKind.StorageTexture => false,
 					BindingKind.Globals => stage.Globals is { } globals && AnyLayerName( GlobalLayouts.GetValue( globals, static g => new SurfaceGlobalsLayout( g ) ).Tokens, cache ),
 					_ => cache.IsLayerName( Tokens[i].Value ),
 				};
@@ -587,6 +587,7 @@ internal sealed partial class BackendContext
 
 	// The bound records buffer must match the buffer containing this draw's record.
 	BufferHandle drawRecords, boundRecords;
+	uint drawRecord;
 
 	// Up to 64 bindings on the stack, each written before it's read: not cleared first, a bind at a time
 	[System.Runtime.CompilerServices.SkipLocalsInit]
@@ -613,10 +614,10 @@ internal sealed partial class BackendContext
 
 			// Writing a record can grow the buffer. Its offset may fall outside the buffer cached with the pass
 			// state.
-			if ( kind == BindingKind.MaterialRecords )
+			if ( kind is BindingKind.MaterialRecords or BindingKind.MaterialRecord )
 			{
 				boundRecords = drawRecords.IsValid ? drawRecords : device.Surfaces.Records.Buffer;
-				bindings[count++] = Binding.Storage( info.Numbers[i], boundRecords );
+				bindings[count++] = kind == BindingKind.MaterialRecord ? Binding.Uniform( info.Numbers[i], boundRecords, drawRecord, info.Bindings[i].Size ) : Binding.Storage( info.Numbers[i], boundRecords );
 				continue;
 			}
 

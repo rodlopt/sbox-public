@@ -427,6 +427,7 @@ internal sealed partial class SceneBridge
 
 		// A texture camera drawn before the frame's window camera draws the sun's cascades for that one, which takes them
 		state.View.CascadesFor = leads ? LeadView( camera, state.View, render ) : null;
+		state.View.CascadesForSeesAll = eyesLead is not null;
 
 		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes
 		state.View.Jitter = upscaling ? upscaler.ClipJitter : Vector2.Zero;
@@ -600,6 +601,13 @@ internal sealed partial class SceneBridge
 	/// </summary>
 	Borealis.RenderView LeadView( SceneCamera camera, Borealis.RenderView view, WorldRender render )
 	{
+		if ( eyesLead is { } eyes )
+		{
+			FillLead( leadView, camera, eyes, new Vector2( leftEye.Width, leftEye.Height ), render, view.SubWorlds, fullTarget: true );
+			leadView.Update();
+			return leadView;
+		}
+
 		var (lead, size) = SceneRenderer.Lead;
 		if ( lead is null || lead == camera || lead.World != camera.World || view.Reflection || lead.UIOnly || lead.Ortho ) return null;
 		if ( BorealisVulkanWindow.Drawing is not { } window ) return null;

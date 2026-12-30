@@ -202,7 +202,8 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		SunIndexed = lighting.SunBaked is not null && lighting.SunBakeIndex >= 0 && lighting.SunBakeIndex < bakedIndexMapping.Length;
 		if ( lighting.SunBaked is { } sun && SunIndexed )
 		{
-			bakedIndexMapping[lighting.SunBakeIndex] = Count + extraLights;
+			sunBakeIndex = lighting.SunBakeIndex;
+			bakedIndexMapping[sunBakeIndex] = Count + extraLights;
 			lights[Count + extraLights++] = sun;
 		}
 
@@ -222,6 +223,7 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 	/// Baked surfaces read an indexed sun through the baked light loop. Other surfaces use direct sun lighting.
 	/// </summary>
 	internal bool SunIndexed { get; private set; }
+	int sunBakeIndex;
 	int extraLights;
 	int dummySlot;
 
@@ -326,8 +328,8 @@ internal sealed partial class LightBinnerFeature : RenderFeature
 		context.SetConstants( ClusterConstantsName, new ClusterConstants
 		{
 			Counts = new( gridX, gridY, gridZ, gridClusters ),
-			// InvCounts.w carries PrimarySunIndexed (sbox/light_binner.slangh).
-			InvCounts = new( 1.0f / gridX, 1.0f / gridY, 1.0f / gridZ, SunIndexed ? 1 : 0 ),
+			// InvCounts.w carries PrimarySunIndexed (sbox/light_binner.slangh): the sun's index and one, or 0.
+			InvCounts = new( 1.0f / gridX, 1.0f / gridY, 1.0f / gridZ, SunIndexed ? sunBakeIndex + 1 : 0 ),
 			ZParams = new( logScale, -MathF.Log( near ) * logScale, near, far ),
 			ScreenParams = new( width, height, 1.0f / width, 1.0f / height ),
 

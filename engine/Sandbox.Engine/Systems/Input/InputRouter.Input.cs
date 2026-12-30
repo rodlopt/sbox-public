@@ -117,6 +117,16 @@ internal static partial class InputRouter
 		mouse?.In_MousePosition( MouseCursorPosition, new Vector2( dx, dy ) );
 	}
 
+	/// <summary>
+	/// Something else points at <paramref name="context"/>'s interface, where there's no mouse or window.
+	/// </summary>
+	internal static void OnPointer( InputContext context, Vector2 position )
+	{
+		var delta = position - MouseCursorPosition;
+		(MouseCursorPosition, MouseCursorVisible) = (position, true);
+		context.In_MousePosition( position, delta );
+	}
+
 	internal static void OnGameControllerButton( int deviceId, GameControllerCode button, bool down )
 	{
 		if ( button == GameControllerCode.Start )

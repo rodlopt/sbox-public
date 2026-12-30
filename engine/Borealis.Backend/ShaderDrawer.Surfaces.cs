@@ -53,8 +53,8 @@ internal sealed class BackendSurfaceDrawer( BackendDevice device, ShaderDrawer d
 
 		var record = device.Surfaces.Records.Offset( material, out var records );
 		var tangent = attributes.Get( TangentFrameId ) is float[] { Length: > 0 } t && t[0] != 0;
-		BindSurfaceStage( list, pass, pass.Pass.Vertex, ShaderAbi.VertexSet, attributes, records, tangent, generic );
-		if ( pass.Pass.Pixel is not null ) BindSurfaceStage( list, pass, pass.Pass.Pixel, ShaderAbi.FragmentSet, attributes, records, tangent, generic );
+		BindSurfaceStage( list, pass, pass.Pass.Vertex, ShaderAbi.VertexSet, attributes, records, record, tangent, generic );
+		if ( pass.Pass.Pixel is not null ) BindSurfaceStage( list, pass, pass.Pass.Pixel, ShaderAbi.FragmentSet, attributes, records, record, tangent, generic );
 		list.PushConstants( record );
 
 		if ( color == Format.Unknown && depth != Format.Unknown ) list.SetDepthBias( DepthBias.Constant, DepthBias.Slope );
@@ -218,7 +218,7 @@ internal sealed class BackendSurfaceDrawer( BackendDevice device, ShaderDrawer d
 	/// Binds named stage resources from draw attributes, with placeholders for missing bindings. The stage also
 	/// receives its globals and the buffer containing the material record.
 	/// </summary>
-	void BindSurfaceStage( CommandList list, SurfaceProgram.PassObjects pass, CompiledStage stage, int set, ShaderAttributes attributes, BufferHandle records, bool tangent, bool generic = false )
+	void BindSurfaceStage( CommandList list, SurfaceProgram.PassObjects pass, CompiledStage stage, int set, ShaderAttributes attributes, BufferHandle records, uint record, bool tangent, bool generic = false )
 	{
 		if ( !pass.Sets[set].IsValid ) return;
 		Span<Binding> bindings = stackalloc Binding[64];
@@ -240,6 +240,7 @@ internal sealed class BackendSurfaceDrawer( BackendDevice device, ShaderDrawer d
 			{
 				BindingKind.Globals => SurfaceGlobals( list, stage.Globals, b.Binding, attributes, tangent, generic ? stage : null ),
 				BindingKind.MaterialRecords => Binding.Storage( b.Binding, records ),
+				BindingKind.MaterialRecord => Binding.Uniform( b.Binding, records, record, b.Size ),
 				BindingKind.ConstantBuffer => SurfaceConstantBuffer( list, b, attributes.Get( names[i] ) as byte[] ),
 				BindingKind.Buffer => Binding.Storage( b.Binding, attributes.Get( names[i] ) is BufferHandle { IsValid: true } buffer ? buffer : defaults.Storage ),
 				BindingKind.Sampler => kept.Samplers[i] ??= Binding.SamplerState( b.Binding, defaults.Sampler( BackendContext.SurfaceSampler( b.Annotations ) ) ),

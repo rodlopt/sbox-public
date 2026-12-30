@@ -1,0 +1,53 @@
+<Project>
+
+	<!-- What WalkingCharacter draws: these files and what their materials name. Android's paths are case sensitive and materials' are lower case. -->
+	<ItemGroup>
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/animations/clips/idle.anim_c" Link="core/models/citizen_human/animations/clips/idle.anim_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/animations/clips/walk_forward.anim_c" Link="core/models/citizen_human/animations/clips/walk_forward.anim_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/animations/clips/run_forward.anim_c" Link="core/models/citizen_human/animations/clips/run_forward.anim_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/animgraphs/human.skel_c" Link="core/models/citizen_human/animgraphs/human.skel_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/human.vmdl_c" Link="core/models/citizen_human/human.vmdl_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/bodies/male/body_mode_dark.vmat_c" Link="core/models/citizen_human/bodies/male/body_mode_dark.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01.vmat_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/eyes_dark.vmat_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/eyes_dark.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/mouth.vmat_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/mouth.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/human/male_head_01_vmorf.vtex_c" Link="core/models/citizen_human/human/male_head_01_vmorf.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/human/male_head_01_lod2_vmorf.vtex_c" Link="core/models/citizen_human/human/male_head_01_lod2_vmorf.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/human/male_jaw_01_vmorf.vtex_c" Link="core/models/citizen_human/human/male_jaw_01_vmorf.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/jacket/Hoodie/Models/hoodie_m_human.vmdl_c" Link="core/models/citizen_clothes/jacket/hoodie/models/hoodie_m_human.vmdl_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/trousers/Jeans/Models/jeans_m_human.vmdl_c" Link="core/models/citizen_clothes/trousers/jeans/models/jeans_m_human.vmdl_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/shoes/Sneakers/Models/sneakers_m_human.vmdl_c" Link="core/models/citizen_clothes/shoes/sneakers/models/sneakers_m_human.vmdl_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/jacket/Hoodie/Textures/hoodie.vmat_c" Link="core/models/citizen_clothes/jacket/hoodie/textures/hoodie.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/trousers/Jeans/Textures/jeans.vmat_c" Link="core/models/citizen_clothes/trousers/jeans/textures/jeans.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/shoes/Sneakers/Textures/sneakers.vmat_c" Link="core/models/citizen_clothes/shoes/sneakers/textures/sneakers.vmat_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/materials/default/default_skin_diffusewarp_tga_25737dc5.generated.vtex_c" Link="core/materials/default/default_skin_diffusewarp_tga_25737dc5.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/bodies/male/body_mode_dark_rough_png_75e8ea63.generated.vtex_c" Link="core/models/citizen_human/bodies/male/body_mode_dark_rough_png_75e8ea63.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/materials/default/default_color_tga_61e43198.generated.vtex_c" Link="core/materials/default/default_color_tga_61e43198.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/bodies/male/body_mode_dark_color_png_6e77add0.generated.vtex_c" Link="core/models/citizen_human/bodies/male/body_mode_dark_color_png_6e77add0.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/materials/default/default_color_tga_ba5caec2.generated.vtex_c" Link="core/materials/default/default_color_tga_ba5caec2.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/bodies/male/body_mode_dark_normal_png_8a621672.generated.vtex_c" Link="core/models/citizen_human/bodies/male/body_mode_dark_normal_png_8a621672.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/bodies/male/body_mode_dark_bentnormal_png_d0ece354.generated.vtex_c" Link="core/models/citizen_human/bodies/male/body_mode_dark_bentnormal_png_d0ece354.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/bodies/male/body_mode_dark_ao_png_01044691.generated.vtex_c" Link="core/models/citizen_human/bodies/male/body_mode_dark_ao_png_01044691.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_rough_png_02729e64.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_rough_png_02729e64.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_color_png_deed3001.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_color_png_deed3001.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_normal_png_10a2cf30.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_normal_png_10a2cf30.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_bentnormal_png_1a995705.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_bentnormal_png_1a995705.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_ao_png_9308f7a3.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_ao_png_9308f7a3.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/materials/default/default_black_mask_tga_5ec14674.generated.vtex_c" Link="core/materials/default/default_black_mask_tga_5ec14674.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/mouth_vmat_g_tagenormal_8045e557.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/mouth_vmat_g_tagenormal_8045e557.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/mouth_color_png_608b5fd0.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/mouth_color_png_608b5fd0.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/mouth_normal_png_a94a97ba.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/mouth_normal_png_a94a97ba.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/mouth_bentnormal_png_d16c209f.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/mouth_bentnormal_png_d16c209f.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_human/heads/citizen_human_malehead01/mouth_ao_png_6d3867e9.generated.vtex_c" Link="core/models/citizen_human/heads/citizen_human_malehead01/mouth_ao_png_6d3867e9.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/jacket/Hoodie/Textures/hoodie_color_png_0298b91c.generated.vtex_c" Link="core/models/citizen_clothes/jacket/hoodie/textures/hoodie_color_png_0298b91c.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/jacket/Hoodie/Textures/hoodie_normal_png_7a444543.generated.vtex_c" Link="core/models/citizen_clothes/jacket/hoodie/textures/hoodie_normal_png_7a444543.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/jacket/Hoodie/Textures/hoodie_ao_png_58d10eb7.generated.vtex_c" Link="core/models/citizen_clothes/jacket/hoodie/textures/hoodie_ao_png_58d10eb7.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/trousers/Jeans/Textures/jeans_color_png_0e3d9595.generated.vtex_c" Link="core/models/citizen_clothes/trousers/jeans/textures/jeans_color_png_0e3d9595.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/trousers/Jeans/Textures/jeans_normal_png_dd506467.generated.vtex_c" Link="core/models/citizen_clothes/trousers/jeans/textures/jeans_normal_png_dd506467.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/trousers/Jeans/Textures/jeans_ao_png_3eb52f91.generated.vtex_c" Link="core/models/citizen_clothes/trousers/jeans/textures/jeans_ao_png_3eb52f91.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/shoes/Sneakers/Textures/sneakers_color_png_a617c32d.generated.vtex_c" Link="core/models/citizen_clothes/shoes/sneakers/textures/sneakers_color_png_a617c32d.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/shoes/Sneakers/Textures/sneakers_normal_png_235d3022.generated.vtex_c" Link="core/models/citizen_clothes/shoes/sneakers/textures/sneakers_normal_png_235d3022.generated.vtex_c" />
+		<AndroidAsset Include="$(Game)addons/citizen/Assets/models/citizen_clothes/shoes/Sneakers/Textures/sneakers_ao_png_6f7a3397.generated.vtex_c" Link="core/models/citizen_clothes/shoes/sneakers/textures/sneakers_ao_png_6f7a3397.generated.vtex_c" />
+	</ItemGroup>
+
+</Project>

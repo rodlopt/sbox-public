@@ -207,6 +207,8 @@ public enum BindingKind
 	Sampler,
 	/// <summary>The material records (<see cref="MaterialLayout"/>).</summary>
 	MaterialRecords,
+	/// <summary>The draw's own material record, as a constant buffer (<see cref="MaterialUniforms"/>).</summary>
+	MaterialRecord,
 }
 
 /// <summary>A texture binding's shape.</summary>

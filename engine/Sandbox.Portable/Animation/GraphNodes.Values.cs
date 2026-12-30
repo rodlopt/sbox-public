@@ -7,6 +7,7 @@ internal interface IParameter
 
 internal sealed class ParameterNode<T>( T initial ) : ValueNode<T>, IParameter
 {
+	readonly T initial = initial;
 	public T Value { get; set; } = initial;
 	public void Reset() => Value = initial;
 	protected override T Work( GraphInstance graph ) => Value;

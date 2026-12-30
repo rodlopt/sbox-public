@@ -35,13 +35,6 @@ partial class StandaloneWizard
 		internal const string IconCookie = "Standalone.Icon";
 		internal const string StartupImageCookie = "Standalone.StartupImage";
 		internal const string PlatformCookie = "Standalone.Platform";
-		internal const string OrientationCookie = "Standalone.AndroidOrientation";
-		internal const string MicrophoneCookie = "Standalone.AndroidMicrophone";
-
-		/// <summary>
-		/// Where Rinten is on this machine, so it's the editor's rather than the project's.
-		/// </summary>
-		internal const string RintenCookie = "Standalone.RintenPath";
 
 		Widget AndroidGroup;
 
@@ -108,9 +101,6 @@ partial class StandaloneWizard
 								PublishConfig.StartupImage = preset.Config.StartupImage;
 								PublishConfig.AppId = preset.Config.AppId;
 								PublishConfig.Platform = preset.Config.Platform;
-								PublishConfig.RintenPath = preset.Config.RintenPath;
-								PublishConfig.AndroidOrientation = preset.Config.AndroidOrientation;
-								PublishConfig.AndroidMicrophone = preset.Config.AndroidMicrophone;
 								CreateLayout();
 							} );
 						}
@@ -249,19 +239,14 @@ partial class StandaloneWizard
 				{
 					AndroidGroup = BodyLayout.Add( CreateGroup( "android", "Android" ) );
 
-					var sheet = new ControlSheet();
-					sheet.AddProperty( PublishConfig, x => x.RintenPath );
-					sheet.AddProperty( PublishConfig, x => x.AndroidOrientation );
-					sheet.AddProperty( PublishConfig, x => x.AndroidMicrophone );
-
 					AndroidGroup.Layout.Add( new InformationBox( """
-						s&box's engine doesn't run on Android. Your game is ported to <b>Rinten</b>, a fork of s&box that does, and built with that.
-						- Rinten's editor opens while it builds, leave it to close itself
-						- Your code has to compile against Rinten too. It measures in metres with Y up, so put different values in <b>#if RINTEN</b>
-						- Custom shaders, animation graphs and cloud assets might not make it across
-						- Test the apk on a phone, it won't match s&box exactly
+						Makes an apk for headsets like the <b>Meta Quest 2 and 3</b>, which runs on s&box's own renderer and physics.
+						- The first export takes some minutes, the next ones only build what changed
+						- A game made for VR gets the headset and hands. In any other, the head looks around from the game's camera, the controllers are a gamepad, and the interface floats in front of the player
+						- There's no Steam or text chat yet. Voice chat works, and asks the player for the microphone when the game first wants it. Players on the same Wi-Fi or over the internet connect to each other
+						- Decals, screen-space effects and volumetric fog aren't drawn
+						- It's signed for testing, not for a store
 						""" ) );
-					AndroidGroup.Layout.Add( sheet );
 					AndroidGroup.Visible = PublishConfig.Platform == ExportPlatform.Android;
 				}
 
@@ -330,9 +315,6 @@ partial class StandaloneWizard
 				AndroidGroup.Visible = PublishConfig.Platform == ExportPlatform.Android;
 
 			ProjectCookie.Set( PlatformCookie, PublishConfig.Platform );
-			ProjectCookie.Set( OrientationCookie, PublishConfig.AndroidOrientation );
-			ProjectCookie.Set( MicrophoneCookie, PublishConfig.AndroidMicrophone );
-			EditorCookie.Set( RintenCookie, PublishConfig.RintenPath );
 
 			GetPackage();
 		}

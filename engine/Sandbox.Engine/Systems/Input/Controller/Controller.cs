@@ -31,7 +31,12 @@ internal sealed partial class Controller
 	public int DeviceId { get; init; }
 
 	// Resolve by ID so retained controllers remain safe after disconnection.
-	IntPtr Gamepad => Sdl.GetGamepadFromID( (uint)DeviceId );
+	IntPtr Gamepad => DeviceId == Headset ? IntPtr.Zero : Sdl.GetGamepadFromID( (uint)DeviceId );
+
+	/// <summary>
+	/// The id of a headset's controllers as a gamepad, which SDL doesn't know about.
+	/// </summary>
+	internal const int Headset = -2;
 
 	/// <summary>
 	/// The glyph set for this controller, used for icon/prompt selection.
@@ -46,7 +51,7 @@ internal sealed partial class Controller
 		Name = gamepad == IntPtr.Zero ? "Unknown" : Sdl.GetGamepadName( gamepad ) ?? "Unknown";
 		GlyphSet = gamepad == IntPtr.Zero ? GameControllerGlyphSet.Unknown : GetGlyphSet( Sdl.GetRealGamepadType( gamepad ) );
 
-		var id = deviceId % ControllerColors.Length;
+		var id = (uint)deviceId % ControllerColors.Length;
 		LEDColor = ControllerColors[id];
 	}
 

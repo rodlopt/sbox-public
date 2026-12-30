@@ -46,6 +46,11 @@
 !*.sh
 !*.py
 
+# The Android exporter's scripts, patches, native libraries and test content
+!/engine/Launcher/BorealisAndroid/**
+!/engine/Launcher/SandboxAndroid/**
+!/engine/Sandbox.Portable/native/**
+
 #
 # Some junk
 #

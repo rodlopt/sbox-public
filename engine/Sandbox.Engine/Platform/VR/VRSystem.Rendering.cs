@@ -54,9 +54,9 @@ internal static partial class VRSystem
 
 	/// <summary>
 	/// The eyes the headset draws this frame: the size and format to render them in, so they can be copied into the swap
-	/// chain, and each eye's view.
+	/// chain, and each eye's view. <paramref name="Both"/> is a view from between them that sees what either does.
 	/// </summary>
-	internal readonly record struct StereoEyes( Vector2 Size, ImageFormat Format, EyeView Left, EyeView Right );
+	internal readonly record struct StereoEyes( Vector2 Size, ImageFormat Format, EyeView Left, EyeView Right, EyeView Both );
 
 	/// <summary>
 	/// The eyes to render this frame for a camera at <paramref name="head"/>; false when the headset isn't drawing it.
@@ -69,10 +69,51 @@ internal static partial class VRSystem
 			return false;
 
 		var format = session.Format == FormatBgra8Srgb ? ImageFormat.BGRA8888 : ImageFormat.RGBA8888;
-		var size = new Vector2( session.EyeWidth, session.EyeHeight );
+		var size = EyeSize;
 		var aspect = size.x / size.y;
-		eyes = new StereoEyes( size, format, GetEyeView( head, LeftEye, aspect ), GetEyeView( head, RightEye, aspect ) );
+		var (left, right, both) = (GetEyeView( head, LeftEye, aspect ), GetEyeView( head, RightEye, aspect ), GetEyeView( head, BothEyes( LeftEye, RightEye ), aspect ));
+
+		// Back until its sides are outside the eyes'
+		var narrowest = MathF.Min( MathF.Min( -LeftEye.fov.angleLeft, LeftEye.fov.angleRight ), MathF.Min( -RightEye.fov.angleLeft, RightEye.fov.angleRight ) );
+		var back = left.Transform.Position.Distance( right.Transform.Position ) / 2 / MathF.Tan( narrowest.Clamp( 0.3f, 1.2f ) );
+		both = both with { Transform = both.Transform.WithPosition( both.Transform.Position + both.Transform.Rotation.Backward * back ) };
+
+		// How far from the middle of its picture an eye looks straight ahead
+		static float Center( in XrView eye )
+		{
+			var (l, r) = (MathF.Tan( -eye.fov.angleLeft ), MathF.Tan( eye.fov.angleRight ));
+			return l + r > 0 ? MathF.Abs( l - r ) / (l + r) : 0;
+		}
+
+		if ( Device is { DrawsCoarserEdges: true } device )
+			device.SetEye( (int)size.x, (int)size.y, MathF.Max( Center( LeftEye ), Center( RightEye ) ).Clamp( 0, 0.5f ) );
+
+		eyes = new StereoEyes( size, format, left, right, both );
 		return true;
+	}
+
+	/// <summary>
+	/// The size to draw each eye at: the headset's own, less when its GPU needs that (<see cref="MobileRendering.EyeScale"/>).
+	/// </summary>
+	internal static Vector2 EyeSize
+	{
+		get
+		{
+			var scale = MobileRendering.Enabled ? MobileRendering.EyeScale.Clamp( 0.25f, 1 ) : 1;
+			return scale == 1 ? new Vector2( session.EyeWidth, session.EyeHeight ) : new Vector2( (int)(session.EyeWidth * scale) & ~7, (int)(session.EyeHeight * scale) & ~7 );
+		}
+	}
+
+	static XrView BothEyes( in XrView left, in XrView right )
+	{
+		var both = left;
+		both.pose.orientation = right.pose.orientation;
+		both.pose.position = new() { x = (left.pose.position.x + right.pose.position.x) / 2, y = (left.pose.position.y + right.pose.position.y) / 2, z = (left.pose.position.z + right.pose.position.z) / 2 };
+		both.fov.angleLeft = MathF.Min( left.fov.angleLeft, right.fov.angleLeft );
+		both.fov.angleRight = MathF.Max( left.fov.angleRight, right.fov.angleRight );
+		both.fov.angleDown = MathF.Min( left.fov.angleDown, right.fov.angleDown );
+		both.fov.angleUp = MathF.Max( left.fov.angleUp, right.fov.angleUp );
+		return both;
 	}
 
 	static bool ShouldRenderEyes => session is { ShouldRender: true };
@@ -166,6 +207,8 @@ internal static partial class VRSystem
 		{
 			backend.CopyEyesToExternal( left, right, swapchainImages[index] );
 		}
+
+		session.SetEyeSize( left.Width, left.Height );
 
 		return true;
 	}

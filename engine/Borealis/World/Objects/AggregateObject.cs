@@ -44,6 +44,8 @@ internal sealed class AggregateObject : RenderObject
 	readonly FragmentDraw[] fragments;
 	readonly Vector3[] centers;
 	readonly Vector3[] extents;
+	readonly GeneratedLevels[] levels;
+	readonly byte[] keptLevels;
 
 	/// <summary>
 	/// Every fragment, by index - the base instance its draw names.
@@ -56,13 +58,24 @@ internal sealed class AggregateObject : RenderObject
 	public ReadOnlySpan<Vector3> Centers => centers;
 	public ReadOnlySpan<Vector3> Extents => extents;
 
+	/// <summary>
+	/// Each fragment's simpler levels to draw by distance, their ranges relative to what its <see cref="FragmentDraw.Args"/> are;
+	/// empty when it has none or the device picks them itself.
+	/// </summary>
+	public ReadOnlySpan<GeneratedLevels> Levels => levels;
+
+	/// <summary>The level each fragment was last drawn at from a camera, 0 for its own draw.</summary>
+	public Span<byte> KeptLevels => keptLevels;
+
 	/// <summary>The most indices any fragment's draw has: what bounds the meshlets a fragment can have.</summary>
 	public uint MaxIndexCount { get; }
 
-	public AggregateObject( RenderMesh mesh, ReadOnlySpan<FragmentDraw> fragments )
+	public AggregateObject( RenderMesh mesh, ReadOnlySpan<FragmentDraw> fragments, GeneratedLevels[] levels = null )
 	{
 		ArgumentNullException.ThrowIfNull( mesh );
 		Mesh = mesh;
+		this.levels = levels ?? [];
+		keptLevels = new byte[this.levels.Length];
 
 		// Fragments are already in world space; the object's bounds are all of theirs
 		Transform = Transform.Zero;

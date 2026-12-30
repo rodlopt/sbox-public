@@ -221,17 +221,23 @@ internal sealed unsafe partial class XRSession : IDisposable
 
 		Images = images.Select( i => i.image ).ToArray();
 
-		// Each eye is its half of the swap chain image
+		SetEyeSize( (int)EyeWidth, (int)EyeHeight );
+		return Images.Length > 0;
+	}
+
+	/// <summary>
+	/// How much of the swap chain image each eye was drawn to: side by side, from its top left.
+	/// </summary>
+	public void SetEyeSize( int width, int height )
+	{
 		for ( int eye = 0; eye < 2; eye++ )
 		{
 			projectionViews[eye].subImage = new XrSwapchainSubImage
 			{
 				swapchain = swapchain,
-				imageRect = new XrRect2Di { x = eye * (int)EyeWidth, width = (int)EyeWidth, height = (int)EyeHeight },
+				imageRect = new XrRect2Di { x = eye * width, width = width, height = height },
 			};
 		}
-
-		return Images.Length > 0;
 	}
 
 	/// <summary>

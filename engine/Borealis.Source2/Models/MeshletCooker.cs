@@ -44,6 +44,41 @@ public static class MeshletCooker
 	}
 
 	/// <summary>
+	/// The bytes of a compiled model or mesh (<c>.vmdl_c</c>, <c>.vmesh_c</c>) with the levels <paramref name="levels"/> makes of its
+	/// static draws, and nothing else changed, for a device that can't make them itself. A model's come in an <c>MSHL</c> block
+	/// for each mesh in it, in their order, after its other blocks. Null when there's nothing to add: it has LODs of its own or
+	/// is cooked already, or nothing simplifies.
+	/// </summary>
+	public static byte[] CookLevels( byte[] data, Func<string, byte[]> external, CookedLodConfig lods, LevelCut levels )
+	{
+		var resource = ResourceFile.Read( data );
+		if ( resource.Has( CookedMeshlets.BlockName ) || !resource.Has( "DATA" ) || resource.HeaderSize != data.Length ) return null;
+
+		if ( resource.Has( "VBIB" ) )
+			return ModelMesh.Read( resource.Block( "DATA" ), resource.Block( "VBIB" ), "cook", 0, ulong.MaxValue, 0xFF, resource.Has( "MRPH" ), null ) is { HasMorphs: false } own
+				&& Cut( own, 0, 0, null, lods, levels ) is var (_, ownBlock) ? WithBlocks( data, (CookedMeshlets.BlockName, ownBlock) ) : null;
+
+		if ( !resource.Has( "CTRL" ) || Kv3.Read( resource.Block( "CTRL" ) ) is not Dictionary<string, object> control ) return null;
+		var embedded = Kv.Objects( control.Get( "embedded_meshes" ) ).ToArray();
+		if ( embedded.Length == 0 ) return null;
+
+		var model = ModelFile.Read( data, external );
+		if ( model.LodCount > 1 ) return null;
+
+		var any = false;
+		var blocks = new (string, byte[])[embedded.Length];
+		for ( int i = 0; i < blocks.Length; i++ )
+		{
+			var index = (int)Kv.Number( embedded[i].Get( "mesh_index" ) ?? embedded[i].Get( "m_nMeshIndex" ), -1 );
+			var block = (uint)index < (uint)model.Meshes.Count && !model.Meshes[index].HasMorphs ? Cut( model.Meshes[index], 0, 0, null, lods, levels )?.Block : null;
+			any |= block is not null;
+			blocks[i] = (CookedMeshlets.BlockName, block ?? []);
+		}
+
+		return any ? WithBlocks( data, blocks ) : null;
+	}
+
+	/// <summary>
 	/// A mesh already read, cooked as <see cref="CookMesh"/> cooks its file: the same mesh with its index buffers' ranges in
 	/// meshlet order and their <see cref="MeshIndexBuffer.Meshlets"/>, or null when there's nothing to cook.
 	/// </summary>
@@ -63,7 +98,7 @@ public static class MeshletCooker
 
 	/// <summary>
 	/// Each index buffer's data with its draws' ranges in meshlet order (null for one left as it was), and the block; null
-	/// when no range is cut.
+	/// when no range is cut. Without <paramref name="cut"/> there are only levels, and the ranges keep their order.
 	/// </summary>
 	static (byte[][] IndexData, byte[] Block)? Cut( ModelMesh mesh, int maxVertices, int maxTriangles, MeshletCut cut, CookedLodConfig? lods, LevelCut levelCut )
 	{
@@ -93,18 +128,22 @@ public static class MeshletCooker
 			var end = start + draw.IndexCount;
 			if ( ranges.Exists( r => r.IndexBuffer == ibIndex && r.Start < end && start < r.Start + r.Count ) ) continue;
 
-			var data = indexData[ibIndex] ??= (byte[])ib.Data.Clone();
+			var data = cut is null ? ib.Data : indexData[ibIndex] ??= (byte[])ib.Data.Clone();
 			var indices = new uint[draw.IndexCount];
 			for ( int k = 0; k < indices.Length; k++ ) indices[k] = ib.Size == 2 ? BinaryPrimitives.ReadUInt16LittleEndian( data.AsSpan( (start + k) * 2 ) ) : BinaryPrimitives.ReadUInt32LittleEndian( data.AsSpan( (start + k) * 4 ) );
 			Vector3 At( int v ) { var p = vb.Read( position, v ); return new Vector3( p.X, p.Y, p.Z ); }
-			if ( cut( indices, At, baseVertex ) is not { } made ) continue;
-			var (ordered, cutRecords) = made;
-			if ( ordered.Length != indices.Length || cutRecords.Length == 0 || cutRecords.Length % CookedMeshlets.RecordBytes != 0 ) continue;
-
-			for ( int k = 0; k < ordered.Length; k++ )
+			byte[] cutRecords = [];
+			if ( cut is not null )
 			{
-				if ( ib.Size == 2 ) BinaryPrimitives.WriteUInt16LittleEndian( data.AsSpan( (start + k) * 2 ), (ushort)ordered[k] );
-				else BinaryPrimitives.WriteUInt32LittleEndian( data.AsSpan( (start + k) * 4 ), ordered[k] );
+				if ( cut( indices, At, baseVertex ) is not { } made ) continue;
+				(var ordered, cutRecords) = made;
+				if ( ordered.Length != indices.Length || cutRecords.Length == 0 || cutRecords.Length % CookedMeshlets.RecordBytes != 0 ) continue;
+
+				for ( int k = 0; k < ordered.Length; k++ )
+				{
+					if ( ib.Size == 2 ) BinaryPrimitives.WriteUInt16LittleEndian( data.AsSpan( (start + k) * 2 ), (ushort)ordered[k] );
+					else BinaryPrimitives.WriteUInt32LittleEndian( data.AsSpan( (start + k) * 4 ), ordered[k] );
+				}
 			}
 
 			var first = (int)(records.Length / CookedMeshlets.RecordBytes);
@@ -113,13 +152,14 @@ public static class MeshletCooker
 			// Its levels (from the range as compiled: they don't depend on its order), each with meshlets of its own
 			var firstLevel = levelCount;
 			var made2 = lods is not null && levelCut is not null ? levelCut( indices, vb, position, baseVertex ) : null;
+			if ( cut is null && made2 is not { Levels.Length: > 0 } ) continue;
 			if ( made2 is var (levelIndexValues, errors) )
 			{
 				for ( int k = 0; k < levelIndexValues.Length; k++ )
 				{
 					var level = levelIndexValues[k];
 					int levelRecords = 0, levelFirst = (int)(records.Length / CookedMeshlets.RecordBytes);
-					if ( cut( level, At, baseVertex ) is var (levelOrdered, levelCutRecords) && levelOrdered.Length == level.Length && levelCutRecords.Length > 0 )
+					if ( cut?.Invoke( level, At, baseVertex ) is var (levelOrdered, levelCutRecords) && levelOrdered.Length == level.Length && levelCutRecords.Length > 0 )
 					{
 						level = levelOrdered;
 						records.Write( levelCutRecords );
@@ -155,7 +195,7 @@ public static class MeshletCooker
 		BinaryPrimitives.WriteUInt32LittleEndian( span[4..], CookedMeshlets.Version );
 		BinaryPrimitives.WriteUInt16LittleEndian( span[8..], (ushort)maxVertices );
 		BinaryPrimitives.WriteUInt16LittleEndian( span[10..], (ushort)maxTriangles );
-		BinaryPrimitives.WriteUInt32LittleEndian( span[12..], CookedMeshlets.IndicesInOrder | (hasLevels ? CookedMeshlets.HasLevels : 0) );
+		BinaryPrimitives.WriteUInt32LittleEndian( span[12..], (cut is null ? 0 : CookedMeshlets.IndicesInOrder) | (hasLevels ? CookedMeshlets.HasLevels : 0) );
 		BinaryPrimitives.WriteInt32LittleEndian( span[16..], ranges.Count );
 		BinaryPrimitives.WriteInt32LittleEndian( span[20..], rangesAt );
 		BinaryPrimitives.WriteInt32LittleEndian( span[24..], (int)(records.Length / CookedMeshlets.RecordBytes) );

@@ -192,7 +192,7 @@ public partial class SceneObject
 			count++;
 			if ( material is null ) return;
 			var native = material.native;
-			if ( native.GetIntAttributeOrDefault( WantsFrameBufferCopyName, 0 ) != 0 ) controlled |= ObjectFlags.WantsFrameBufferCopyTexture;
+			if ( native.GetIntAttributeOrDefault( WantsFrameBufferCopyName, 0 ) != 0 && MobileRendering.CopiesFrame( material ) ) controlled |= ObjectFlags.WantsFrameBufferCopyTexture;
 			if ( native.GetBoolAttributeOrDefault( EnvironmentMappedName, false ) ) controlled |= ObjectFlags.EnvironmentMapped;
 			if ( native.GetBoolAttributeOrDefault( ForwardLayerOnlyName, false ) ) controlled |= ObjectFlags.ForwardLayerOnly;
 			if ( native.GetBoolAttributeOrDefault( NoZPrepassName, false ) ) controlled |= ObjectFlags.NoZPrepass;

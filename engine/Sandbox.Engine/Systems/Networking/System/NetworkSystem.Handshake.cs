@@ -320,9 +320,9 @@ internal partial class NetworkSystem
 		// Lobbies and steam network connections are trusted, so we can take the Steam Id from them,
 		// we shouldn't trust any other type of connection... but local TCP we can let slide.
 		//
-		if ( source is SteamLobbyConnection slob )
+		if ( source is SteamLobbyConnection or PeerLobbyConnection )
 		{
-			msg.SteamId = slob.Friend.Id;
+			msg.SteamId = source.VerifiedSteamId;
 		}
 
 		var pendingInfo = new ConnectionInfo( null )
@@ -340,7 +340,7 @@ internal partial class NetworkSystem
 		// the only thing keeping people out. Only lobby connections have a Steam Id we can trust; the
 		// rest are loopback (local instances), or a dedicated server's, which this doesn't cover.
 		//
-		if ( !Application.IsDedicatedServer && source is SteamLobbyConnection )
+		if ( !Application.IsDedicatedServer && source is SteamLobbyConnection or PeerLobbyConnection )
 		{
 			if ( !Access.CanJoin( msg.SteamId, out var privacyDenial ) )
 			{
@@ -379,7 +379,7 @@ internal partial class NetworkSystem
 		}
 
 		// They're in, so they can come back - even after the host has changed
-		if ( source is SteamLobbyConnection )
+		if ( source is SteamLobbyConnection or PeerLobbyConnection )
 		{
 			Access.Admit( msg.SteamId );
 		}

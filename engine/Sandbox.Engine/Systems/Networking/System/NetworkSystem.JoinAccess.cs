@@ -56,7 +56,7 @@ internal partial class NetworkSystem
 	/// </summary>
 	bool NeedsPassword( Connection connection )
 	{
-		return Access.NeedsPassword( connection is SteamLobbyConnection slob ? slob.Friend.Id : 0 );
+		return Access.NeedsPassword( connection.VerifiedSteamId );
 	}
 
 	/// <summary>

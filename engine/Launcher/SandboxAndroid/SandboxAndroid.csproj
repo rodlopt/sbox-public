@@ -2,7 +2,8 @@
 
 	<!--
 		s&amp;box itself in a headset that runs Android: the engine, Borealis and Box3D with Sandbox.Portable in the place of
-		engine2, one scene and its game's code. README.md says how to build it.
+		engine2, and a game that Packer gathered. The editor builds it when it exports a game to Android
+		(Sandbox.Tools/Utility/Standalone/StandaloneExporter.Android.cs), and pack.ps1 makes the test scenes. README.md says more.
 		Directory.Build.props and .targets here are empty to keep out the desktop launchers' output folders and apphost.
 	-->
 
@@ -13,8 +14,8 @@
 		<OutputType>Exe</OutputType>
 		<AssemblyName>SandboxAndroid</AssemblyName>
 		<RootNamespace>SandboxAndroid</RootNamespace>
-		<ApplicationId>com.sbox.scenetest</ApplicationId>
-		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationId Condition="'$(ApplicationId)' == ''">com.sbox.scenetest</ApplicationId>
+		<ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -27,15 +28,16 @@
 		<NoWarn>$(NoWarn);CA2000;XA0119;XA4211;XA1006</NoWarn>
 		<Game>$(MSBuildThisFileDirectory)../../../game/</Game>
 		<Test>../BorealisAndroid/</Test>
-		<!-- What pack.ps1 makes -->
+		<!-- What Packer makes -->
 		<Packed Condition="'$(Packed)' == ''">$(MSBuildThisFileDirectory)obj/packed/</Packed>
 		<!-- org.khronos.openxr:openxr_loader_for_android on Maven Central -->
+		<PrecompiledGame>$(Packed)precompiled/</PrecompiledGame>
 		<OpenXrLoader Condition="'$(OpenXrLoader)' == ''">$(AndroidSdkDirectory)/../openxr-loader-1.1.65/openxr_loader_for_android-1.1.65.aar</OpenXrLoader>
 	</PropertyGroup>
 
 	<ItemGroup>
 		<Compile Include="*.cs" />
-		<Compile Include="$(Test)AppLog.cs;$(Test)ConsoleLog.cs;$(Test)DriverLog.cs;$(Test)LastExit.cs;$(Test)MemoryWatch.cs;$(Test)ShaderSpecializer.cs" Link="Shared/%(Filename)%(Extension)" />
+		<Compile Include="$(Test)AppLog.cs;$(Test)ConsoleLog.cs;$(Test)DriverLog.cs;$(Test)HalfPrecision.cs;$(Test)LastExit.cs;$(Test)MemoryWatch.cs;$(Test)ShaderSpecializer.cs" Link="Shared/%(Filename)%(Extension)" />
 		<AndroidManifest Include="AndroidManifest.xml" />
 	</ItemGroup>
 
@@ -46,19 +48,34 @@
 		<Engine Include="Facepunch.ActionGraphs;Humanizer;Zio;SkiaSharp;SkiaSharp.HarfBuzz;HarfBuzzSharp;Svg.Custom;Svg.Skia;Svg.Model;ShimSkiaSharp;ExCSS;Topten.RichTextKit;Refit;protobuf-net;protobuf-net.Core;Sentry;ZstdSharp;LiteDB;Azure.Messaging.WebPubSub.Client;Azure.Core" />
 		<Engine Include="Microsoft.AspNetCore.Components;Microsoft.CodeAnalysis;Microsoft.CodeAnalysis.CSharp;Microsoft.CodeAnalysis.Workspaces;Microsoft.Extensions.Caching.Memory;Microsoft.Bcl.AsyncInterfaces;Mono.Cecil;Mono.Cecil.Rocks;MonoMod.Core;MonoMod.ILHelpers;MonoMod.Backports;MonoMod.Utils" />
 		<Engine Include="System.Composition.AttributedModel;System.Composition.Runtime;System.Composition.TypedParts;System.Composition.Hosting;System.Speech;System.Memory.Data;System.Numerics.Tensors" />
-		<Reference Include="@(Engine->'$(Game)bin/managed/%(Identity).dll')" />
-		<Reference Include="Game/bin/SceneTestGame.dll" />
+		<!-- What runs, rather than is only named, compiled ahead by the Precompile target -->
+		<Precompiled Include="Sandbox.Portable;Sandbox.Rendering;Sandbox.Engine;Sandbox.System;Sandbox.Reflection;Sandbox.Filesystem;Sandbox.Graphics;Sandbox.UI;Sandbox.Layout;Sandbox.Navigation;Borealis;Borealis.Vulkan;Borealis.Drawing;Borealis.Shaders;Borealis.Content;Borealis.ShaderRuntime;Borealis.Source2;Borealis.Backend;Breen;Facepunch.ActionGraphs;Zio;SkiaSharp;HarfBuzzSharp;Topten.RichTextKit;ZstdSharp" />
+		<Engine Remove="@(Precompiled)" />
+		<PrecompiledFile Include="@(Precompiled->'$(Game)bin/managed/%(Identity).dll')" />
+		<GameFile Include="$(Packed)code/*.dll" />
+		<Reference Include="@(Engine->'$(Game)bin/managed/%(Identity).dll');@(PrecompiledFile->'obj/precompiled/%(Filename).dll');@(GameFile->'$(PrecompiledGame)%(Filename).dll')" />
+		<PackageDownload Include="Microsoft.NETCore.App.Crossgen2.win-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<AndroidNativeLibrary Include="$(Test)native/arm64-v8a/*.so;native/arm64-v8a/*.so" Abi="arm64-v8a" />
 		<AndroidLibrary Include="$(OpenXrLoader)" Bind="false" />
-		<AndroidAsset Include="$(Packed)core/**/*;$(Packed)game/**/*" Link="$([MSBuild]::MakeRelative('$(Packed)', '%(FullPath)'))" />
+		<AndroidResource Include="$(Packed)res/**/*" Link="Resources/$([MSBuild]::MakeRelative('$(Packed)res', '%(FullPath)'))" />
+		<AndroidAsset Include="$(Packed)core/**/*;$(Packed)game/**/*;$(Packed)ready/**/*" Link="$([MSBuild]::MakeRelative('$(Packed)', '%(FullPath)'))" />
 	</ItemGroup>
+
+	<Target Name="Precompile" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ResolveFrameworkReferences;ResolveRuntimePackAssets">
+		<PropertyGroup>
+			<Precompiler>$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.win-x64/$(BundledNETCoreAppPackageVersion)/tools/crossgen2.exe</Precompiler>
+			<PrecompilerFramework>$(NuGetPackageRoot)microsoft.netcore.app.runtime.android-arm64/$(BundledNETCoreAppPackageVersion)/runtimes/android-arm64/lib/net11.0</PrecompilerFramework>
+		</PropertyGroup>
+		<Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)precompile.ps1&quot; -Compiler &quot;$(Precompiler)&quot; -Framework &quot;$(PrecompilerFramework)&quot; -References &quot;$(Game)bin/managed&quot; -Out &quot;$(MSBuildThisFileDirectory)obj/precompiled&quot; -Files &quot;@(PrecompiledFile)&quot;" />
+		<Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)precompile.ps1&quot; -Compiler &quot;$(Precompiler)&quot; -Framework &quot;$(PrecompilerFramework)&quot; -References &quot;$(Game)bin/managed&quot; -GameFolder &quot;$(Packed)code&quot; -Out &quot;$(PrecompiledGame)&quot; -Files &quot;@(GameFile)&quot;" />
+	</Target>
 
 	<Target Name="CheckParts" BeforeTargets="PrepareForBuild">
 		<Error Condition="!Exists( '$(OpenXrLoader)' )" Text="Download openxr_loader_for_android-1.1.65.aar from Maven Central (org.khronos.openxr) and pass its path as OpenXrLoader." />
-		<Error Condition="!Exists( '$(Packed)packed.txt' ) Or !Exists( 'Game/bin/SceneTestGame.dll' )" Text="Run pack.ps1 first: it compiles the game's code and gathers its content." />
+		<Error Condition="!Exists( '$(Packed)packed.txt' ) Or '@(GameFile)' == ''" Text="There's no game in $(Packed). Export one from the editor, or run pack.ps1 for the test scenes." />
 	</Target>
 
 </Project>

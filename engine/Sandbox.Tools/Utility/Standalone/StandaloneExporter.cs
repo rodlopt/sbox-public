@@ -38,10 +38,7 @@ public partial class StandaloneExporter
 	public static async Task<StandaloneExporter> FromConfig( ExportConfig config )
 	{
 		var p = new StandaloneExporter( config );
-
-		// Rinten finds the assets of an Android export itself, in the ported project
-		if ( config.Platform != ExportPlatform.Android )
-			await p.GenerateAssetManifest();
+		await p.GenerateAssetManifest();
 
 		return p;
 	}

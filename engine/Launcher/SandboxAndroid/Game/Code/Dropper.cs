@@ -14,7 +14,8 @@ public sealed class Dropper : Component
 
 	protected override void OnUpdate()
 	{
-		if ( !next ) return;
+		// The host's fall, and the others see where they are
+		if ( !Networking.IsHost || !next ) return;
 		next = Every;
 		Drops++;
 

@@ -174,6 +174,19 @@ public sealed class DeviceOptions
 	/// </summary>
 	public bool AllowVulkan11 { get; init; } = OperatingSystem.IsAndroid();
 
+	/// <summary>
+	/// Use a GPU with Vulkan 1.3 as a 1.1 one too, if it has what that needs. For a phone's or a headset's: render passes tell
+	/// a tiled GPU more than dynamic rendering, and <see cref="SpecializeShader"/> takes the shaders of 1.1.
+	/// Off with <c>BOREALIS_VULKAN11=0</c>.
+	/// </summary>
+	public bool PreferVulkan11 { get; init; }
+
+	/// <summary>
+	/// On a Vulkan 1.1 device, be able to draw the edges of a headset's eyes with fewer pixels (<see cref="Device.SetEye"/>),
+	/// where the driver can (<see cref="Device.DrawsCoarserEdges"/>).
+	/// </summary>
+	public bool CoarserEdges { get; init; }
+
 	/// <summary>Use any GPU as a Vulkan 1.1 one, to test that on a newer one. Also <c>BOREALIS_VULKAN11=1</c>.</summary>
 	public bool ForceVulkan11 { get; init; } = Environment.GetEnvironmentVariable( "BOREALIS_VULKAN11" ) == "1";
 

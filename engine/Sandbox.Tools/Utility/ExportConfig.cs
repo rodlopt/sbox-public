@@ -53,24 +53,6 @@ public class ExportConfig
 	public uint AppId { get; set; }
 
 	/// <summary>
-	/// The Rinten editor that builds the apk: an unpacked release, or a checkout that has been built
-	/// </summary>
-	[Title( "Rinten Folder" ), Editor( "folder" )]
-	public string RintenPath { get; set; }
-
-	/// <summary>
-	/// Which way up a phone holds the game
-	/// </summary>
-	[Title( "Orientation" )]
-	public AndroidOrientation AndroidOrientation { get; set; }
-
-	/// <summary>
-	/// Lets the game ask the player for their phone's microphone, for voice chat
-	/// </summary>
-	[Title( "Uses Microphone" )]
-	public bool AndroidMicrophone { get; set; }
-
-	/// <summary>
 	/// Game's build date
 	/// </summary>
 	public DateTime BuildDate { get; set; } = DateTime.Now;

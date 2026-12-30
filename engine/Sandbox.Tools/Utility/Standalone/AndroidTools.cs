@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 namespace Editor;
 
 /// <summary>
-/// The .NET SDK, Android SDK and JDK that an apk is built with, where Rinten looks for them and installs them.
+/// The .NET SDK, Android SDK and JDK that an apk is built with.
 /// </summary>
 internal static class AndroidTools
 {
@@ -14,13 +14,12 @@ internal static class AndroidTools
 	static string UserProfile => Environment.GetFolderPath( Environment.SpecialFolder.UserProfile );
 
 	/// <summary>
-	/// Where the Android SDK is, or null. It isn't taken as one without its platform-tools. Rinten doesn't know about Android Studio's folder, so it has to be told.
+	/// Where the Android SDK is, or null. It isn't taken as one without its platform-tools.
 	/// </summary>
 	public static string FindSdk() => new[]
 	{
 		Environment.GetEnvironmentVariable( "ANDROID_HOME" ),
 		Environment.GetEnvironmentVariable( "ANDROID_SDK_ROOT" ),
-		Path.Combine( LocalAppData, "Rinten", "android-sdk" ),
 		Path.Combine( UserProfile, "Android", "Sdk" ),
 		Path.Combine( LocalAppData, "Android", "Sdk" ),
 	}.FirstOrDefault( x => !string.IsNullOrWhiteSpace( x ) && Directory.Exists( Path.Combine( x, "platforms" ) ) && Directory.Exists( Path.Combine( x, "platform-tools" ) ) );
@@ -42,7 +41,6 @@ internal static class AndroidTools
 			.OrderByDescending( JdkVersion );
 
 		return installed
-			.Prepend( Path.Combine( LocalAppData, "Rinten", "jdk" ) )
 			.Prepend( Environment.GetEnvironmentVariable( "JAVA_HOME" ) )
 			.FirstOrDefault( x => JdkVersion( x ) is >= MinJdk and <= MaxJdk );
 	}
@@ -78,7 +76,7 @@ internal static class AndroidTools
 			missing.Add( $"a JDK from {MinJdk} to {MaxJdk}" );
 
 		if ( missing.Count > 0 )
-			throw new InvalidOperationException( $"Building an apk needs {string.Join( ", ", missing )}. Rinten can install what's missing: open any project in it, choose Android in Project Settings and press Install" );
+			throw new InvalidOperationException( $"Building an apk needs {string.Join( ", ", missing )}. engine/Launcher/SandboxAndroid/README.md says how to install them" );
 	}
 
 	/// <summary>
@@ -97,9 +95,9 @@ internal static class AndroidTools
 
 		foreach ( var dotnet in installed.Prepend( user ).Where( File.Exists ) )
 		{
-			// The first with a .NET 11 SDK is the one Rinten uses, whether or not it has the workload
+			// Workloads are installed for one of them, usually the first
 			if ( !HasSdk( await Run( dotnet, "--list-sdks" ) ) ) continue;
-			return ListsWorkload( await Run( dotnet, "workload list" ), "android" ) ? dotnet : null;
+			if ( ListsWorkload( await Run( dotnet, "workload list" ), "android" ) ) return dotnet;
 		}
 
 		return null;

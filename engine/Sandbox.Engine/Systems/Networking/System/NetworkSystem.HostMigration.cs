@@ -443,7 +443,7 @@ internal partial class NetworkSystem
 
 	bool IsUnadmittedPeer( Connection c )
 	{
-		return c is SteamLobbyConnection
+		return c is SteamLobbyConnection or PeerLobbyConnection
 			&& c.State >= Connection.ChannelState.Welcome
 			&& !Access.IsAdmitted( c.SteamId );
 	}

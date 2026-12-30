@@ -1,0 +1,18 @@
+{
+  "Title": "s&box scene test",
+  "Type": "game",
+  "Org": "sbox",
+  "Ident": "scenetest",
+  "Schema": 1,
+  "Metadata": {
+    "MaxPlayers": 8,
+    "MinPlayers": 1,
+    "GameNetworkType": "Multiplayer",
+    "StartupScene": "scenes/flatgrass.scene",
+    "ControlModes": {
+      "Keyboard": false,
+      "VR": true,
+      "Gamepad": false
+    }
+  }
+}

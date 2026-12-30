@@ -776,6 +776,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		// Generated levels of static meshes without LODs of their own, where the device makes them
 		var device = RenderHost.Current.Device;
 		var levelPixels = device.LevelPixels;
+		var levelTexels = device.LevelTexels;
 		var levelsVersion = device.LevelsVersion;
 
 		var made = 0;
@@ -798,7 +799,11 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 
 			// Views share the first camera LOD selected each frame. Texel-based shadow views select their own.
 			int lod;
-			if ( texelsPerUnit > 0 ) lod = (keep.Flags & KeptFlags.Lods) != 0 ? ChooseLodByTexels( (MeshObject)objects[index], texelsPerUnit ) : 0;
+			if ( texelsPerUnit > 0 )
+			{
+				lod = (keep.Flags & KeptFlags.Lods) != 0 ? ChooseLodByTexels( (MeshObject)objects[index], texelsPerUnit )
+					: (keep.Flags & KeptFlags.Levels) != 0 && levelTexels > 0 ? ChooseLevelByTexels( (MeshObject)objects[index], extents[index], texelsPerUnit / levelTexels, levelsVersion ) : 0;
+			}
 			else if ( lodFrames[index] == generation ) lod = lods[index];
 			else
 			{
@@ -1338,6 +1343,14 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		kept = Math.Min( kept, levels );
 		if ( mesh.LevelError( kept ) * units > 1 ) return LevelUnder( mesh, levels, 1, units );
 		return Math.Max( kept, LevelUnder( mesh, levels, LevelHysteresis, units ) );
+	}
+
+	/// <summary>The coarsest generated level that a cascade of this many texels to a unit can't tell from the whole mesh, or 0.</summary>
+	static int ChooseLevelByTexels( MeshObject obj, Vector3 extents, float texelsPerUnit, int levelsVersion )
+	{
+		var mesh = obj.Mesh;
+		mesh.RefreshLevels( levelsVersion );
+		return obj.LodOverride >= 0 ? 0 : LevelUnder( mesh, mesh.LevelCount, 1, extents.Length * texelsPerUnit );
 	}
 
 	/// <summary>The coarsest generated level whose error is at most <paramref name="limit"/>, or 0.</summary>

@@ -172,6 +172,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			// Its drivers make a whole pipeline of a shader cut down to what it uses faster than they link one
 			PipelineLibraries = !MobileRendering.Enabled && DeviceOptions.PipelineLibrariesByDefault,
 			SpecializeShader = MobileRendering.SpecializeShader,
+			PreferVulkan11 = MobileRendering.Enabled,
+			CoarserEdges = MobileRendering.Enabled && MobileRendering.CoarserEdges,
 
 			CrashReporter = frames ? BorealisVulkanCrashReports.Instance : null,
 			GpuDiagnostics = gpuDiagnostics,

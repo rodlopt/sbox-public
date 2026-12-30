@@ -1,0 +1,1765 @@
+diff --git a/citizen_eye.shader b/citizen_eye.shader
+index e2bf0de..7ec9ea1 100644
+--- a/citizen_eye.shader
++++ b/citizen_eye.shader
+@@ -83,196 +83,22 @@ public struct CitizenEye : ISurface
+ 			lerp( EyeHash2( float2( x0, cell.y + 1 ) ), EyeHash2( float2( x1, cell.y + 1 ) ), blend.x ), blend.y );
+ 	}
+ 
+-	// Thin strands with their own width, waviness and radial length; a second strand diverges from each trunk
+-	float EyeFilaments( float angle, float radial, float count, float angularFootprint, float radialFootprint )
+-	{
+-		float coordinate = angle * count;
+-		float cell = floor( coordinate );
+-		float result = 0;
+-		float aa = angularFootprint * count + radialFootprint * 13;
+-		[unroll]
+-		for ( int neighbour = -1; neighbour <= 1; neighbour++ )
+-		{
+-			float index = cell + neighbour;
+-			float wrappedIndex = index - count * floor( index / count );
+-			float seed = EyeHash2( float2( wrappedIndex, 127 ) );
+-			float seed2 = EyeHash2( float2( wrappedIndex, 231 ) );
+-			float growthNoise = EyePolarNoise( float2( wrappedIndex, radial * 7 + 311 ), count );
+-			float grain = lerp( 0.5, EyePolarNoise( float2( wrappedIndex, radial * 31 + 733 ), count ), EyeDetailVisibility( 31, radialFootprint ) );
+-			float bend = ( EyePolarNoise( float2( wrappedIndex, radial * 4 + 519 ), count ) - 0.5 ) * 0.9 + ( grain - 0.5 ) * 0.12;
+-			float distance = coordinate - index - ( 0.25 + seed * 0.5 ) + bend;
+-			float width = lerp( 0.035, 0.13, seed ) * lerp( 0.25, 1.6, growthNoise );
+-			float fork = smoothstep( 0.1 + seed * 0.55, 0.85, radial ) * ( seed2 - 0.5 ) * 1.7;
+-			float trunk = EyeFilteredLine( distance, width, aa );
+-			float branch = EyeFilteredLine( distance + fork, width * 0.6, aa );
+-
+-			// The union integrated before combining: overlapping branches don't double the trunk's brightness
+-			float overlapLeft = max( -width, -fork - width * 0.6 );
+-			float overlapRight = min( width, -fork + width * 0.6 );
+-			float overlapWidth = max( overlapRight - overlapLeft, 0 );
+-			float overlap = EyeFilteredLine( distance - ( overlapLeft + overlapRight ) * 0.5, overlapWidth * 0.5, aa );
+-			float coverage = trunk + ( branch - overlap ) * 0.5;
+-
+-			// Each filament's mean removed locally, so filtering the strands out doesn't brighten the iris
+-			float mean = 2 * width + ( 1.2 * width - overlapWidth ) * 0.5;
+-			float meanWeight = saturate( 1 - abs( coordinate - index - 0.5 ) );
+-			float start = seed * 0.45;
+-			float end = 0.5 + seed2 * 0.55;
+-			float envelope = smoothstep( start, start + 0.12, radial ) * ( 1 - smoothstep( end - 0.15, end, radial ) );
+-			float continuity = smoothstep( 0.15, 0.6, growthNoise ) * lerp( 0.7, 1.2, grain );
+-			result += ( coverage - mean * meanWeight ) * envelope * continuity * ( 0.25 + seed2 * 0.75 );
+-		}
+-		return result;
+-	}
+-
+-	// Tapered bundles: ridges carry the structure, the clefts beside them its depth
+-	float EyeRadialBundles( float angle, float radial, float angularFootprint, float radialFootprint )
+-	{
+-		const float count = 137;
+-		float coordinate = angle * count;
+-		float cell = floor( coordinate );
+-		float result = 0;
+-		[unroll]
+-		for ( int neighbour = -1; neighbour <= 1; neighbour++ )
+-		{
+-			float index = cell + neighbour;
+-			float wrapped = index - count * floor( index / count );
+-			float seed = EyeHash2( float2( wrapped, 941 ) );
+-			float seed2 = EyeHash2( float2( wrapped, 1031 ) );
+-			float bend = ( EyePolarNoise( float2( wrapped, radial * 2.5 + 829 ), count ) - 0.5 ) * 0.65;
+-			float distance = coordinate - index - 0.2 - seed * 0.6 + bend;
+-			float width = lerp( 0.07, 0.24, seed2 ) * lerp( 0.55, 1.0, sin( saturate( radial ) * EyePi ) );
+-			float footprint = max( angularFootprint * count + radialFootprint * 2.5, 0.0001 );
+-			// Rounded bundle profiles convolved with the pixel's footprint
+-			float filteredWidth = sqrt( width * width + footprint * footprint * 0.25 );
+-			float ridge = exp2( -2 * Square( distance / filteredWidth ) ) * width / filteredWidth;
+-			float cleft = exp2( -2 * Square( ( distance + width * 1.8 ) / filteredWidth ) ) * width / filteredWidth;
+-			float start = seed * 0.2;
+-			float end = lerp( 0.45, 1.15, seed2 );
+-			float envelope = smoothstep( start, start + 0.09, radial ) * ( 1 - smoothstep( end - 0.2, end, radial ) );
+-			float continuityNoise = lerp( 0.5, EyePolarNoise( float2( wrapped, radial * 7 + 1137 ), count ), EyeDetailVisibility( 7, radialFootprint ) );
+-			float continuity = lerp( 0.15, 1, continuityNoise );
+-			// The integral of exp2(-2*x*x/width^2), less the neighbouring cleft, shared between cells by a tent
+-			float mean = width * 1.505384 * ( 1 - 0.65 );
+-			float meanWeight = saturate( 1 - abs( coordinate - index - 0.5 ) );
+-			result += ( ridge - cleft * 0.65 - mean * meanWeight ) * envelope * continuity * lerp( 0.4, 1, seed );
+-		}
+-		// The zero-mean residual faded once several fibres fall inside a pixel
+-		return result * EyeDetailVisibility( count, angularFootprint ) * EyeDetailVisibility( 7, radialFootprint );
+-	}
+-
++	// Mobile: two bands of fibres and the pigment around the pupil
+ 	IrisTissue EvaluateIrisTissue( float2 point, float footprint )
+ 	{
+ 		IrisTissue tissue = {};
+ 		float radius = length( point );
+-		// The tissue's coordinates bent both ways, the bend faded at the pupil and limbus
+ 		float pupilBoundary = EyePupilSize();
+ 		float span = max( 1 - pupilBoundary, 0.05 );
+-		float tissueRadial = saturate( ( radius - pupilBoundary ) / span );
+-		float flowEnvelope = sin( tissueRadial * EyePi ) * min( 1, span / 0.7 );
+-		float2 flow = float2( EyePolarNoise( point * 5 + 239, 4096 ), EyePolarNoise( point * 5 + 719, 4096 ) ) - 0.5;
+-		float2 tissuePoint = point + flow * 0.06 * flowEnvelope;
+-		float angle = atan2( tissuePoint.y, tissuePoint.x + 0.000001 ) / EyeTwoPi;
+-		// Tissue compresses between the pupil and the limbus as the pupil dilates
+-		float radial = saturate( ( length( tissuePoint ) - pupilBoundary ) / span );
++		float radial = saturate( ( radius - pupilBoundary ) / span );
++		float angle = atan2( point.y, point.x + 0.000001 ) / EyeTwoPi;
+ 		float angularFootprint = footprint / ( EyeTwoPi * max( radius, 0.05 ) );
+-		float radialFootprint = max( footprint / span, fwidth( radial ) );
+-		const float count = EyeFiberCount;
+-		float collar = 0.29 + ( EyeFiberNoise( angle + 0.31, 19 ) - 0.5 ) * 0.38;
+-		float collarDistance = radial - collar;
+-		float outerZone = smoothstep( -0.055, 0.055, collarDistance );
+-
+-		// Large bundles wander and split into finer strands across the iris
+-		float2 direction = float2( cos( angle * EyeTwoPi ), sin( angle * EyeTwoPi ) );
+-		angularFootprint = max( angularFootprint, max( length( ddx( direction ) ), length( ddy( direction ) ) ) / EyeTwoPi );
+-		const float mediumCount = count / 4;
+-		const float broadCount = count / 16;
+-		float broad = EyePolarNoise( float2( angle * broadCount, radial + 113 ), broadCount );
+-		float medium = EyePolarNoise( float2( angle * mediumCount, radial * 2 + 67 ), mediumCount );
+-		float bundleDetail = lerp(
+-			EyePolarNoise( float2( angle * count + 23, radial * 7 + 211 ), count ),
+-			EyePolarNoise( float2( angle * count, radial * 4.8 ), count ), outerZone );
+-		float bundle = broad * 0.5 + medium * 0.3 + bundleDetail * 0.2;
+-		float strands = lerp(
+-			EyePolarNoise( float2( angle * count * 3 + 107 + bundle, radial * 12 + 391 ), count * 3 ),
+-			EyePolarNoise( float2( angle * count * 3 + bundle * 1.5, radial * 8 + 19 ), count * 3 ), outerZone );
+-		float fine = EyePolarNoise( float2( angle * count * 4 + strands, radial * 18 + 43 ), count * 4 );
+-		float bundleVisibility = EyeDetailVisibility( count, angularFootprint ) * EyeDetailVisibility( 7, radialFootprint );
+-		float strandVisibility = EyeDetailVisibility( count * 3, angularFootprint ) * EyeDetailVisibility( 12, radialFootprint );
+-		float fineVisibility = EyeDetailVisibility( count * 4, angularFootprint ) * EyeDetailVisibility( 18, radialFootprint );
+-		float mediumVisibility = EyeDetailVisibility( mediumCount, angularFootprint ) * EyeDetailVisibility( 2, radialFootprint );
+-		float broadVisibility = EyeDetailVisibility( broadCount, angularFootprint ) * EyeDetailVisibility( 1, radialFootprint );
+-		float broadFibers = ( broad - 0.5 ) * broadVisibility;
+-		float mediumFibers = ( medium - 0.5 ) * mediumVisibility;
+-		tissue.fibers = broadFibers * 0.65 + mediumFibers + ( bundleDetail - 0.5 ) * bundleVisibility * 0.65;
+-
+-		float threads = EyeFilaments( angle, radial, count * 1.75, angularFootprint, radialFootprint );
+-		tissue.microFibers = ( ( strands - 0.5 ) * 0.9 * strandVisibility + threads * 1.5 * EyeDetailVisibility( count * 1.75, angularFootprint )
+-			+ ( fine - 0.5 ) * 0.9 * fineVisibility ) * ( 0.5 + bundle );
+-
+-		// Distance strength only boosts surviving parent bands
+-		tissue.distanceFibers = ( broadFibers * ( 1 - mediumVisibility * 0.5 ) + mediumFibers * 0.5 ) * ( 1 - bundleVisibility );
+-
+-		// Pigment islands across the radial bundles, from cartesian noise
+-		float2 pigmentPoint = point + float2( EyePolarNoise( point * 3 + 53, 4096 ), EyePolarNoise( point * 3 + 97, 4096 ) ) * 0.24;
+-		float islands = EyePolarNoise( pigmentPoint * 4.5 + 173, 4096 );
+-		float patches = EyePolarNoise( pigmentPoint * 11 + islands * 1.7 + 337, 4096 );
+-		float granules = EyePolarNoise( pigmentPoint * 31 + patches + 719, 4096 );
+-		tissue.mottling = ( islands - 0.5 ) * 0.5 * EyeDetailVisibility( 5, footprint ) + ( patches - 0.5 ) * 0.3 * EyeDetailVisibility( 11, footprint )
+-			+ ( granules - 0.5 ) * 0.18 * EyeDetailVisibility( 31, footprint );
+-		tissue.innerZone = ( 1 - smoothstep( -0.035, 0.055, collarDistance ) ) * lerp( 0.35, 1.0, smoothstep( 0.2, 0.75, patches ) );
+-		// Pigmentation interrupts the bundles that carry fine strands
+-		float structureEnvelope = lerp( 0.22, 1.0, smoothstep( 0.25, 0.75, patches ) ) * ( 0.55 + 0.45 * exp2( -Square( collarDistance / 0.25 ) ) );
+-		tissue.fibers *= structureEnvelope * 0.9;
+-		tissue.fibers += EyeRadialBundles( angle, radial, angularFootprint, radialFootprint ) * 0.24;
+-		tissue.microFibers *= 0.35 + 0.65 * structureEnvelope;
+-
+-		// Individually placed openings interrupt the stroma
+-		const float cryptCount = 31;
+-		float cryptCoordinate = angle * cryptCount;
+-		float cryptCell = floor( cryptCoordinate );
+-		float2 referencePoint = direction * ( 0.3 + radial * 0.7 );
+-		float referenceFootprint = max( length( ddx( referencePoint ) ), length( ddy( referencePoint ) ) );
+-		float edgeVariation = Simplex2D( referencePoint * 23 + DetailSeed * 7.13 + 563 ) * EyeDetailVisibility( 46, referenceFootprint );
+-		float opening = 0;
+-		float rim = 0;
+-		[unroll]
+-		for ( int neighbour = -1; neighbour <= 1; neighbour++ )
+-		{
+-			float cell = cryptCell + neighbour;
+-			float wrapped = cell - cryptCount * floor( cell / cryptCount );
+-			float seed = EyeHash2( float2( wrapped, 563 ) );
+-			float seed2 = EyeHash2( float2( wrapped, 673 ) );
+-			float seed3 = EyeHash2( float2( wrapped, 787 ) );
+-			float centreAngle = cell + lerp( 0.2, 0.8, seed );
+-			float centreRadial = lerp( 0.12, 0.48, seed2 );
+-			float width = lerp( 0.10, 0.32, seed3 );
+-			float height = lerp( 0.035, 0.13, seed );
+-			float2 offset = float2( ( cryptCoordinate - centreAngle ) / width, ( radial - centreRadial ) / height );
+-			offset.x += offset.y * ( seed2 - 0.5 ) * 0.8;
+-			float boundary = length( offset ) + edgeVariation * 0.22;
+-			float aa = max( angularFootprint * cryptCount / width + radialFootprint / height, 0.08 );
+-			float enabled = smoothstep( 0.25, 0.5, seed3 ) * EyeDetailVisibility( 1, aa );
+-			opening = max( opening, ( 1 - smoothstep( 0.65 - aa, 1.0 + aa, boundary ) ) * enabled );
+-			rim = max( rim, exp2( -Square( ( boundary - 1.15 ) / ( 0.22 + aa ) ) ) * enabled );
+-		}
+-		tissue.crypts = opening * EyeDetailVisibility( cryptCount, angularFootprint );
+-		tissue.fibers *= 1 - tissue.crypts;
+-		tissue.microFibers *= 1 - tissue.crypts;
+-		float cavityRim = rim * EyeDetailVisibility( cryptCount, angularFootprint );
+-
+-		// Two sparse outer folds
+-		float foldA = radial - 0.74 - ( EyeFiberNoise( angle + 0.17, 13 ) - 0.5 ) * 0.18;
+-		float foldB = radial - 0.91 - ( EyeFiberNoise( angle + 0.43, 19 ) - 0.5 ) * 0.12;
+-		float foldCoverage = smoothstep( 0.48, 0.72, EyeFiberNoise( angle + 0.79, 9 ) );
+-		tissue.furrows = ( EyeFilteredLine( foldA, 0.012, radialFootprint ) + EyeFilteredLine( foldB, 0.0012, radialFootprint ) * 0.6 ) * foldCoverage;
+-		tissue.pigment = ( EyePolarNoise( float2( angle * 11, radial * 2 + 91 ), 11 ) - 0.5 )
+-			* EyeDetailVisibility( 11, angularFootprint ) * EyeDetailVisibility( 2, radialFootprint );
+-		float rimWidth = 0.008 + span * ( 0.008 + 0.08 * Square( EyeFiberNoise( angle + 0.19, 47 ) ) );
+-		tissue.pupilRim = ( 1 - smoothstep( rimWidth, rimWidth + max( footprint, 0.035 ), radius - pupilBoundary ) ) * EyeDetailVisibility( 71, angularFootprint );
+-		tissue.height = tissue.fibers * EyeFiberStrength * 0.4 + tissue.microFibers * EyeMicroFiberStrength * 0.2
+-			- tissue.crypts * EyeCryptStrength * 0.9 + cavityRim * 0.15
+-			- tissue.furrows * EyeRingStrength * 0.2;
++		float broad = EyePolarNoise( float2( angle * 24, radial + 113 ), 24 );
++		float medium = EyePolarNoise( float2( angle * 96, radial * 2 + 67 ), 96 );
++		tissue.fibers = ( broad - 0.5 ) * 0.65 * EyeDetailVisibility( 24, angularFootprint ) + ( medium - 0.5 ) * EyeDetailVisibility( 96, angularFootprint );
++		tissue.innerZone = ( 1 - smoothstep( 0.2, 0.38, radial ) ) * 0.7;
++		tissue.pupilRim = 1 - smoothstep( 0.02, 0.055, radius - pupilBoundary );
++		tissue.height = tissue.fibers * EyeFiberStrength * 0.4;
+ 		return tissue;
+ 	}
+ 
+@@ -287,39 +113,6 @@ public struct CitizenEye : ISurface
+ 		return gradient * min( 0.012 * EyeIrisRelief, 0.5 / max( length( gradient ), 0.001 ) );
+ 	}
+ 
+-	float EyeVeins( float2 uv )
+-	{
+-		float radius = length( uv );
+-		float angle = atan2( uv.y, uv.x + 0.000001 ) / EyeTwoPi;
+-		float footprint = max( length( ddx( uv ) ), length( ddy( uv ) ) );
+-		float coordinate = angle * 18;
+-		float cell = floor( coordinate );
+-		float veins = 0;
+-		[unroll]
+-		for ( int neighbour = -1; neighbour <= 1; neighbour++ )
+-		{
+-			float index = cell + neighbour;
+-			float wrapped = index - 18 * floor( index / 18 );
+-			float seed = EyeHash2( float2( wrapped, 317 ) );
+-			float seed2 = EyeHash2( float2( wrapped, 419 ) );
+-			// Vessels enter from the periphery and taper toward the limbus
+-			float start = EyeIrisRadius() * lerp( 1.02, 1.36, seed );
+-			float growth = smoothstep( start, start + 0.08, radius );
+-			float wander = ( EyePolarNoise( float2( wrapped, radius * 16 + 71 ), 18 ) - 0.5 ) * 0.7
+-				+ ( EyePolarNoise( float2( wrapped, radius * 39 + 23 ), 18 ) - 0.5 ) * 0.12;
+-			float distance = coordinate - index - 0.2 - seed * 0.6 + wander;
+-			float width = lerp( 0.006, 0.018, seed2 ) * growth;
+-			float aa = footprint * 18 / ( EyeTwoPi * max( radius, 0.05 ) ) + footprint * 16 * 0.7 * 1.5;
+-			float trunk = EyeFilteredLine( distance, width, aa );
+-			float fork = ( 1 - smoothstep( start + 0.025, start + 0.18, radius ) ) * ( seed2 - 0.5 ) * 2.4;
+-			float branch = EyeFilteredLine( distance + fork, width * 0.45, aa + footprint * 12 );
+-			float twigOffset = ( 1 - smoothstep( start, start + 0.11, radius ) ) * ( seed - 0.5 ) * 1.7;
+-			float twig = EyeFilteredLine( distance + fork + twigOffset, width * 0.22, aa + footprint * 20 );
+-			veins += max( trunk, max( branch * 0.6, twig * 0.3 ) ) * growth;
+-		}
+-		return saturate( veins ) * EyeDetailVisibility( 65, footprint );
+-	}
+-
+ 	float3x3 EyeProjectionRotation()
+ 	{
+ 		float2 centre = ( IrisCenter + g_vAvatarEyeAlign - 0.5 ) / EyeUvRadius;
+@@ -407,11 +200,6 @@ public struct CitizenEye : ISurface
+ 		float rednessStart = EyeIrisRadius() * 1.08;
+ 		float redness = smoothstep( rednessStart, max( 0.34, rednessStart + 0.10 ), radius ) * EyeScleraRedness;
+ 		float3 scleraColor = lerp( SrgbGammaToLinear( EyeScleraColor ), SrgbGammaToLinear( EyeScleraEdgeColor ), redness );
+-		float cloud = EyePolarNoise( uv * 33 + 211, 4096 ) - 0.5;
+-		float capillaries = EyePolarNoise( uv * 127 + cloud + 131, 4096 ) - 0.5;
+-		scleraColor *= 1 + cloud * float3( 0.08, 0.12, 0.15 ) + capillaries * 0.06;
+-		float veins = EyeVeins( uv ) + EyeVeins( float2( uv.y, -uv.x ) * 1.28 ) * 0.45;
+-		scleraColor = lerp( scleraColor, SrgbGammaToLinear( EyeScleraEdgeColor ) * 0.65, veins * EyeVeinStrength );
+ 		return scleraColor;
+ 	}
+ 
+@@ -424,55 +212,6 @@ public struct CitizenEye : ISurface
+ 		return sqrt( saturate( roughness * roughness + kernelRoughnessSquared ) );
+ 	}
+ 
+-	// Nearby lids occlude the wet surface: a horizon test against the depth prepass, scaled by the transverse uv footprint.
+-	// Outside per-pixel branches, so all four lanes of the quad are there for its derivatives
+-	static float2 EyeContactVisibility<L : ILayerLighting>( L lighting, float3 position, float3 normal, float3 forward, float2 pixel, float2 uv, float2 viewport )
+-	{
+-		float3 dx = ddx( position );
+-		float3 dy = ddy( position );
+-		float3 transverseX = dx - forward * dot( dx, forward );
+-		float3 transverseY = dy - forward * dot( dy, forward );
+-		float2 ux = ddx( uv );
+-		float2 uy = ddy( uv );
+-		float radius = EyeUvRadius * sqrt( ( dot( transverseX, transverseX ) + dot( transverseY, transverseY ) ) / max( dot( ux, ux ) + dot( uy, uy ), 0.00000001 ) );
+-		float range = max( radius * 1.6, 0.0001 );
+-		float worldPerPixel = max( length( dx ), length( dy ) );
+-		float pixelRadius = min( range / max( worldPerPixel, 0.0001 ), 320 );
+-		float horizonEnergy = 0;
+-		// Radial samples spread between pixels: fixed distances band parallel to the lids
+-		float jitter = frac( 52.9829189 * frac( dot( floor( pixel ), float2( 0.06711056, 0.00583715 ) ) ) );
+-
+-		[unroll]
+-		for ( int direction = 0; direction < 8; direction++ )
+-		{
+-			float angle = ( direction + 0.5 ) * EyeTwoPi / 8;
+-			float2 axis = float2( cos( angle ), sin( angle ) );
+-			float horizon = 0;
+-			[unroll]
+-			for ( int sampleIndex = 1; sampleIndex <= 4; sampleIndex++ )
+-			{
+-				float fraction = ( sampleIndex - frac( jitter + direction * 0.618033989 ) ) / 4.0;
+-				float2 samplePixel = floor( pixel + axis * max( 1, pixelRadius * fraction * fraction ) ) + 0.5;
+-				float3 delta = lighting.ScenePosition( samplePixel ) - position;
+-				float distance = length( delta );
+-				float elevation = saturate( ( dot( normal, delta ) - radius * 0.02 ) / max( distance, 0.001 ) );
+-				float falloff = 1 - smoothstep( range * 0.35, range, distance );
+-				float valid = all( samplePixel > 0 ) && all( samplePixel < viewport ) ? 1.0 : 0.0;
+-				horizon = max( horizon, elevation * falloff * valid );
+-			}
+-			horizonEnergy += horizon * horizon;
+-		}
+-
+-		// The four sample patterns of the quad averaged, with no more depth reads
+-		float2 parity = fmod( floor( pixel ), 2 );
+-		horizonEnergy += ddx_fine( horizonEnergy ) * ( 0.5 - parity.x );
+-		horizonEnergy += ddy_fine( horizonEnergy ) * ( 0.5 - parity.y );
+-		// A calibrated contact response, not a hemispherical visibility integral
+-		float effectiveHorizon = sqrt( saturate( horizonEnergy / 8 ) );
+-		// Broad diffuse light is more occluded than the narrow wet reflection
+-		return max( float2( 0.03, 0.12 ), pow( 1 - effectiveHorizon, float2( 3.5, 1.5 ) ) );
+-	}
+-
+ 	/// What depth passes and the tools' views read: the geometric normal and the sclera's wet roughness.
+ 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
+ 	{
+@@ -544,23 +283,13 @@ public struct CitizenEye : ISurface
+ 		cornea.GeometricRoughness = false;
+ 		LayerLight light = lighting.Light( cornea );
+ 
+-		// Indirect diffuse light (and its occlusion) follows the tissue
+-		LightLayer tissueLayer = cornea;
+-		tissueLayer.Normal = cornea.DiffuseNormal;
+-		tissueLayer.Direct = false;
+-		LayerLight tissueLight = lighting.Light( tissueLayer );
+-
+ 		// Ambient occlusion: the multi-bounce fit for diffuse (Jimenez et al. 2016), as CalculateDiffuseAmbientOcclusion
+-		float occlusion = tissueLight.DiffuseOcclusion;
++		float occlusion = light.DiffuseOcclusion;
+ 		float3 a = 2.0404 * albedo - 0.3324;
+ 		float3 b = -4.7951 * albedo + 0.6417;
+ 		float3 c = 2.7552 * albedo + 0.6903;
+ 		float3 diffuseOcclusion = max( float3( occlusion, occlusion, occlusion ), ( ( occlusion * a + b ) * occlusion + c ) * occlusion );
+ 
+-		// The lids' contact: the iris's occlusion neutral, the exposed sclera warmed by the light through the lid margin
+-		float2 contact = EyeContactVisibility( lighting, position, normal, normalize( i.Varyings.Forward ), i.ScreenPosition.xy, i.Uv, i.ViewportSize );
+-		float3 contactColor = pow( contact.xxx, lerp( float3( 0.85, 1.0, 1.07 ), float3( 1, 1, 1 ), irisMask ) );
+-
+ 		o.Albedo = albedo;
+ 		o.Normal = corneaNormal;
+ 		o.Roughness = roughness;
+@@ -568,7 +297,7 @@ public struct CitizenEye : ISurface
+ 		o.Opacity = i.VertexTint.a;
+ 
+ 		// Direct reflections already carry their lights' shadows; socket occlusion is the environment's alone
+-		return albedo * contactColor * ( light.Diffuse + tissueLight.IndirectDiffuse * diffuseOcclusion )
+-			+ light.Specular + light.IndirectSpecular * light.SpecularOcclusion * contact.y;
++		return albedo * ( light.Diffuse + light.IndirectDiffuse * diffuseOcclusion )
++			+ light.Specular + light.IndirectSpecular * light.SpecularOcclusion;
+ 	}
+ }
+diff --git a/glass.shader b/glass.shader
+index 4154968..f418fd3 100644
+--- a/glass.shader
++++ b/glass.shader
+@@ -1,15 +1,11 @@
+-// All glass qualities draw in the translucent layer and write depth. Refractive glass replaces the captured
+-// background, while layered glass uses premultiplied transmission.
++// All glass qualities draw in the translucent layer and write depth.
+ import sbox.surface.v1;
+ 
+ [DepthWrite, Translucent, AttributeExpression( "DoNotCastShadows", "F_DO_NOT_CAST_SHADOWS" ),
+-	ShaderFlag( "SupportsMappingDimensions" ), AttributeExpression( "renderbackfaces", "RenderBackfaces" ), ShaderFlag( "translucent" ),
+-	ShaderFlagOf( "bWantsFBCopyTexture", "Quality != 1" )]
++	ShaderFlag( "SupportsMappingDimensions" ), AttributeExpression( "renderbackfaces", "RenderBackfaces" ), ShaderFlag( "translucent" )]
+ public struct Glass : ISurface
+ {
+-	[Engine( EngineResource.FrameBufferCopy )] Texture2D GlassFrameBufferCopy;
+ 	[Engine( EngineResource.BrdfLookup )] Texture2D GlassBrdfLookup;
+-	[Sampler( Filter.Trilinear, Address.Mirror )] SamplerState GlassTrilinearMirror;
+ 	[Sampler( Filter.Trilinear, Address.Clamp )] SamplerState GlassTrilinearClamp;
+ 
+ 	static const int GlassRefractive = 0;
+@@ -24,7 +20,7 @@ public struct Glass : ISurface
+ 		return specular * terms.x + terms.y;
+ 	}
+ 
+-	[Group( "Glass" ), Feature( "F_GLASS_QUALITY" ), Options( "Default Glass ( Refractive, Tinted ) | Simple Glass ( Faster To Render ) | Layered Glass ( Multi-Layer Compositing )" ), Range( 0, 2 ), BlendMap( BlendMode.Opaque, BlendMode.Alpha, BlendMode.Premultiplied )] int Quality;
++	[Group( "Glass" ), Feature( "F_GLASS_QUALITY" ), Options( "Default Glass ( Refractive, Tinted ) | Simple Glass ( Faster To Render ) | Layered Glass ( Multi-Layer Compositing )" ), Range( 0, 2 ), BlendMap( BlendMode.Premultiplied, BlendMode.Alpha, BlendMode.Premultiplied )] int Quality;
+ 	[Group( "Glass" ), Feature( "F_OVERLAY_LAYER" )] bool OverlayLayer;
+ 	[Group( "Features" ), Feature( "F_RENDER_BACKFACES" ), TwoSided] bool RenderBackfaces;
+ 
+@@ -59,35 +55,11 @@ public struct Glass : ISurface
+ 
+ 		if ( Quality != GlassSimple )
+ 		{
+-			float3 behind = i.ScenePosition - i.Camera;
+-			float distanceVs = distance( i.PositionFromOrigin, behind );
+-			float3 refracted = i.PositionFromOrigin + refract( ray, o.Normal, 1.0 / RefractionStrength ) * distanceVs;
+-
+-			// Orthographic views and the 3D skybox sample the framebuffer at the pixel's own UV.
+-			float2 screen = i.ScreenUv;
+-			if ( !i.Orthographic && !i.Skybox )
+-			{
+-				float4 projected = mul( i.WorldToProjection, float4( refracted, 0 ) );
+-				screen = projected.xy / projected.w * 0.5 + 0.5;
+-				screen.y = 1.0 - screen.y;
+-			}
+-
+-			float amount = BlurAmount * o.Roughness * ( 1.0 - ( 1.0 / distanceVs ) );
+-			amount /= nDotV;
+-			float4 refraction = GlassFrameBufferCopy.SampleLevel( GlassTrilinearMirror, screen * i.FrameBufferUvScale, sqrt( amount ) * 7 );
+-
+-			o.Emission = lerp( refraction.xyz, 0.0, environment );
+-			o.Emission *= o.Albedo * ( 1.0 - o.Roughness * AlbedoAbsorption );
++			// What's behind shows through by blending: a copy of the picture costs a tiled GPU more than all the glass.
++			// So it's neither bent nor blurred, and only as dark as its colour is
++			float3 transmission = saturate( ( 1.0 - environment ) * albedo * ( 1.0 - o.Roughness * AlbedoAbsorption ) );
+ 			o.Albedo *= o.Roughness * AlbedoAbsorption;
+-
+-			// Leave the common transmission component to the premultiplied blend.
+-			if ( Quality == GlassLayered )
+-			{
+-				float3 transmission = saturate( ( 1.0 - environment ) * albedo * ( 1.0 - o.Roughness * AlbedoAbsorption ) );
+-				float common = min( transmission.x, min( transmission.y, transmission.z ) );
+-				o.Emission = refraction.xyz * max( transmission - common.xxx, 0.0 );
+-				o.Opacity = saturate( 1.0 - common );
+-			}
++			o.Opacity = saturate( 1.0 - dot( transmission, 1.0 / 3.0 ) );
+ 		}
+ 
+ 		if ( OverlayLayer )
+@@ -123,11 +95,4 @@ public struct Glass : ISurface
+ 		opacity = lerp( opacity, 1.0 - facing, ( RefractionStrength - 1.0 ) * 5.0 );
+ 		return lerp( 1.0, opacity, length( m.Albedo ) * 0.5 + 0.5 );
+ 	}
+-
+-	// Refractive glass replaces the captured background.
+-	public float4 Composite( float4 shaded, SurfaceOutput m, SurfaceInput i )
+-	{
+-		if ( Quality == GlassRefractive ) shaded.a = 1.0;
+-		return shaded;
+-	}
+ }
+diff --git a/sbox/classes/binned_light.slangh b/sbox/classes/binned_light.slangh
+index da7d055..ee1424f 100644
+--- a/sbox/classes/binned_light.slangh
++++ b/sbox/classes/binned_light.slangh
+@@ -36,7 +36,14 @@ struct BinnedLight
+     LightShape Shape;
+     uint Flags;
+ 
++#if BOREALIS_MOBILE
++    // Adreno's compiler fails on a matrix in a storage buffer. Matrices are stored by column
++    float4 LightToWorldColumns[4];
++    float3 LightToWorldRow( int i ) { return float3( LightToWorldColumns[0][i], LightToWorldColumns[1][i], LightToWorldColumns[2][i] ); }
++    property float4x4 LightToWorld { get { return transpose( float4x4( LightToWorldColumns[0], LightToWorldColumns[1], LightToWorldColumns[2], LightToWorldColumns[3] ) ); } }
++#else
+     float4x4 LightToWorld;
++#endif
+ 
+     float3 Color;
+ 
+@@ -64,16 +71,26 @@ struct BinnedLight
+     uint LightModulatorOffset;
+     uint LightModulatorCount;
+     
++#if BOREALIS_MOBILE
++	float3 GetPosition() 			{ return LightToWorldRow( 3 ); }
++	float3 GetDirection() 			{ return LightToWorldRow( 0 ); }
++	float3 GetDirectionUp() 		{ return LightToWorldRow( 1 ); }
++#else
+ 	float3 GetPosition() 			{ return LightToWorld[3].xyz; }
+ 	float3 GetDirection() 			{ return LightToWorld[0].xyz; }
+ 	float3 GetDirectionUp() 		{ return LightToWorld[1].xyz; }
++#endif
+     bool IsSpotLight()              { return ( SpotLightInnerOuterConeCosines.x != 0.0f ); }
+ 
+     bool IsDiffuseEnabled()             { return ( Flags & LightFlags::DiffuseEnabled ) != 0; }
+     bool IsSpecularEnabled()            { return ( Flags & LightFlags::SpecularEnabled ) != 0; }
+ 	bool IsTransmissiveEnabled() 	    { return ( Flags & LightFlags::TransmissiveEnabled ) != 0; }
+     bool HasDynamicShadows() 	        { return ( ShadowMapIndex != 0xFFFFFFFF ); }
++#if BOREALIS_MOBILE
++    bool HasLightCookie()               { return false; }
++#else
+     bool HasLightCookie()               { return ( Flags & LightFlags::LightCookieEnabled ) != 0; }
++#endif
+ 	bool HasFogShadows()                { return ( Flags & LightFlags::NoFogShadows ) == 0; }
+     bool IsIndexedLight()               { return ( Flags & LightFlags::IndexedLight ) != 0; }
+     bool IsExtraSun()                   { return ( Flags & LightFlags::ExtraSun ) != 0; }
+diff --git a/sbox/classes/cluster_culling.slangh b/sbox/classes/cluster_culling.slangh
+index 0e7a136..0184be3 100644
+--- a/sbox/classes/cluster_culling.slangh
++++ b/sbox/classes/cluster_culling.slangh
+@@ -173,7 +173,11 @@ struct Cluster
+     // Combine features across the wave so lanes in different clusters take the same light loop.
+     static uint WaveFeatures( ClusterRange range )
+     {
++#if BOREALIS_MOBILE
++        return range.Features;
++#else
+         return ClusterWaveBitOr( range.Features );
++#endif
+     }
+ 
+     static uint LoadItem( ClusterRange range, uint index )
+@@ -192,7 +196,12 @@ struct Cluster
+     // Wave steps to the lowest item any lane still has pending, false once none do
+     static bool Next( inout ClusterRange range )
+     {
++#if BOREALIS_MOBILE
++        // Each pixel its own items: subgroups are slow there
++        range.Item = range.Pending;
++#else
+         range.Item = ClusterWaveMin( range.Pending );
++#endif
+         return range.Item != 0xFFFFFFFF;
+     }
+ 
+diff --git a/sbox/classes/decals.slangh b/sbox/classes/decals.slangh
+index c0b7b9d..26da8ae 100644
+--- a/sbox/classes/decals.slangh
++++ b/sbox/classes/decals.slangh
+@@ -356,6 +356,9 @@ struct Decals
+ 
+ 	static void Apply( float3 worldPos, in out Material material )
+ 	{
++#if BOREALIS_MOBILE
++		return;
++#else
+ 		// Uniform across the view, so skipping the derivatives here still keeps them quad-uniform.
+ 		[branch]
+ 		if ( NumDecals == 0 )
+@@ -373,6 +376,7 @@ struct Decals
+ 
+ 		ClusterForEach( range )
+ 			Decals::Resolve( DecalBuffer[ range.Item ], worldPos, ddxWorldPos, ddyWorldPos, material );
++#endif
+ 	}
+ 
+ };
+diff --git a/sbox/classes/dynamic_reflections.slangh b/sbox/classes/dynamic_reflections.slangh
+index a3bd22c..6a40d0d 100644
+--- a/sbox/classes/dynamic_reflections.slangh
++++ b/sbox/classes/dynamic_reflections.slangh
+@@ -28,8 +28,12 @@ struct DynamicReflections
+ 
+     static bool IsEnabled()
+     {
++#if BOREALIS_MOBILE
++        return false;
++#else
+         uint index = Bindless::GetPipelineTextureIndex( asDynamicUniform( PipelineTextureSlotSSR ) );
+         return index != 0;
++#endif
+     }
+ };
+ 
+diff --git a/sbox/classes/fog.slangh b/sbox/classes/fog.slangh
+index 6a67ddd..5ff7076 100644
+--- a/sbox/classes/fog.slangh
++++ b/sbox/classes/fog.slangh
+@@ -1,6 +1,7 @@
+ #ifndef FOG_HLSL
+ #define FOG_HLSL
+ 
++#include "sbox/platform.slangh"
+ #include "sbox/system.slangh"
+ #include "sbox/shading.slangh"
+ #include "sbox/samplers.slangh"
+@@ -25,8 +26,38 @@ static const int FOG_OVERLAY_MOD_THEN_ADD = 6;
+ 
+ #include "sbox/view_environment.slangh"
+ 
++#if BOREALIS_MOBILE
++/// Set by ViewEnvironment, to the kinds of fog a view is without: 1 is a Fog component, 2 gradient fog and 4 cubemap fog. The
++/// code for them costs an Adreno as much as the lights' does, fog or not.
++int NoFog < Attribute( "NoFog" ); Default( 0 ); SpecializedConstant(); >;
++#endif
++
+ struct Fog
+ {
++	/// <summary>
++	/// Whether the shader is made without a kind of fog: 1, 2 or 4 as in NoFog.
++	/// </summary>
++	static bool Without( int kind )
++	{
++#if BOREALIS_MOBILE
++		return ( NoFog & kind ) != 0;
++#else
++		return false;
++#endif
++	}
++
++	/// <summary>
++	/// Whether the shader is made without fog.
++	/// </summary>
++	static bool Dropped()
++	{
++#if BOREALIS_MOBILE
++		return MobileOff( 4 ) || ( NoFog == 7 && !MobileOff( 64 ) );
++#else
++		return false;
++#endif
++	}
++
+ 	/// <summary>
+ 	/// Evaluate the cubemap fog amount before opacity clamping and mip selection.
+ 	/// </summary>
+@@ -64,7 +95,7 @@ struct Fog
+ 	/// </summary>
+ 	static bool GradientAffects( float3 worldPosition, float3 ray )
+ 	{
+-		return dot( ray.xy, ray.xy ) > g_vGradientFogCullingParams.x
++		return !Without( 2 ) && dot( ray.xy, ray.xy ) > g_vGradientFogCullingParams.x
+ 			&& worldPosition.z < g_vGradientFogCullingParams.y;
+ 	}
+ 
+@@ -78,7 +109,7 @@ struct Fog
+ 
+ 		float mip = g_flCubeMapSizeLog2 * saturate( 1 - amount * g_flCubeFogBias );
+ 		float3 color = g_bCubemapFogEnabled && g_nCubeFogTextureIndex >= 0
+-			? Bindless::GetTextureCube( g_nCubeFogTextureIndex ).SampleLevel( g_sTrilinearClamp, direction, mip ).rgb * g_vCubeFogTint
++			? Bindless::GetTextureCube( g_nCubeFogTextureIndex ).SampleLevel( g_sTrilinearClamp, direction, mip ).rgb * MobileRange( g_vCubeFogTint, 16.0 )
+ 			: float3( 0, 0, 0 );
+ 
+ 		return float4( color, saturate( amount ) );
+@@ -89,8 +120,8 @@ struct Fog
+ 	/// </summary>
+ 	static bool CubemapAffects( float3 worldPosition, float3 ray )
+ 	{
+-		return dot( ray, ray ) > g_vCubeFogCullingParams.x
+-			|| worldPosition.z > g_vCubeFogCullingParams.y;
++		return !Without( 4 ) && ( dot( ray, ray ) > g_vCubeFogCullingParams.x
++			|| worldPosition.z > g_vCubeFogCullingParams.y );
+ 	}
+ 
+ 	/// <summary>
+@@ -235,6 +266,7 @@ struct Fog
+ 		float heightOpacity = CalculateHeightOpacity( origin.z + ray.z );
+ 		float opacity = distanceOpacity + heightOpacity * ( 1 - distanceOpacity );
+ 
++		[branch]
+ 		if ( opacity <= 0 )
+ 		{
+ 			return float4( 0, 0, 0, 0 );
+@@ -246,6 +278,7 @@ struct Fog
+ 		float distance = length( ray );
+ 		bool sampleDistanceSky = distanceOpacity > 0 && FogSky.x > 0;
+ 
++		[branch]
+ 		if ( sampleDistanceSky )
+ 		{
+ 			skyColor = SampleSkyColor( direction, distance );
+@@ -266,6 +299,7 @@ struct Fog
+ 			distanceColor += sunColor * FogSun.x * lobe * sunFade;
+ 		}
+ 
++		[branch]
+ 		if ( heightOpacity > 0 && distanceOpacity < 1 && FogHeightSky.x > 0 )
+ 		{
+ 			if ( !sampleDistanceSky || FogHeightSkyShared <= 0 )
+@@ -288,7 +322,7 @@ struct Fog
+ 	/// </summary>
+ 	static float GetWeight()
+ 	{
+-		return FogControl.x;
++		return Without( 1 ) ? 0.0 : FogControl.x;
+ 	}
+ 
+ 	/// <summary>
+@@ -296,6 +330,11 @@ struct Fog
+ 	/// </summary>
+ 	static float3 Apply( float3 worldPosition, float3 color )
+ 	{
++		if ( Dropped() )
++		{
++			return color;
++		}
++
+ 		#if PROGRAM != VFX_PROGRAM_CS
+ 			float weight = GetWeight();
+ 			float3 fallbackColor = color;
+@@ -311,6 +350,7 @@ struct Fog
+ 					fallbackColor = lerp( fallbackColor, fog.rgb, fog.a );
+ 				}
+ 
++				[branch]
+ 				if ( CubemapAffects( worldPosition, ray ) )
+ 				{
+ 					float4 fog = CalculateCubemap( worldPosition, ray );
+@@ -318,6 +358,7 @@ struct Fog
+ 				}
+ 			}
+ 
++			[branch]
+ 			if ( weight <= 0 )
+ 			{
+ 				return fallbackColor;
+@@ -386,6 +427,11 @@ struct Fog
+ 	/// </summary>
+ 	static float CalculateTransmittance( float3 worldPosition, bool cull )
+ 	{
++		if ( Dropped() )
++		{
++			return 1;
++		}
++
+ 		#if PROGRAM != VFX_PROGRAM_CS
+ 			float weight = GetWeight();
+ 			float overrideTransmittance = 1;
+@@ -559,6 +605,11 @@ struct Fog
+ 	/// </summary>
+ 	static float4 ApplyOverlay( float3 worldPosition, float2 screenPosition, float4 color, int mode )
+ 	{
++		if ( Dropped() )
++		{
++			return color;
++		}
++
+ 		#if PROGRAM != VFX_PROGRAM_CS
+ 			float4 unfoggedColor = color;
+ 			float3 ray = worldPosition - g_vCameraPositionWs;
+diff --git a/sbox/classes/light.slangh b/sbox/classes/light.slangh
+index 95c1682..26ff910 100644
+--- a/sbox/classes/light.slangh
++++ b/sbox/classes/light.slangh
+@@ -42,7 +42,7 @@ struct StaticLightSample
+ //-----------------------------------------------------------------------------
+ // Lightmapped Probe
+ //-----------------------------------------------------------------------------
+-#ifdef SBOX_SURFACE_PASSES_SLANGH
++#if defined( SBOX_SURFACE_PASSES_SLANGH ) || BOREALIS_MOBILE
+ // Surface draw attributes fix the baked source per pipeline, allowing specialization to discard unused lighting paths.
+ bool UsesBakedLightingFromProbe < Attribute( "UsesBakedLightingFromProbe" ); SpecializedConstant(); >;
+ #else
+@@ -76,7 +76,7 @@ struct ProbeLight
+ //-----------------------------------------------------------------------------
+ // 2D Lightmap
+ //-----------------------------------------------------------------------------
+-#ifdef SBOX_SURFACE_PASSES_SLANGH
++#if defined( SBOX_SURFACE_PASSES_SLANGH ) || BOREALIS_MOBILE
+ bool UsesBakedLightmaps < Attribute( "UsesBakedLightmaps" ); SpecializedConstant(); >;
+ #else
+ bool UsesBakedLightmaps < Attribute("UsesBakedLightmaps"); > ;
+@@ -173,6 +173,7 @@ struct LightShadow
+             return flSunVisibility;
+         }
+ 
++#if !BOREALIS_MOBILE
+         if ( !bLocalShadows || !lightData.HasDynamicShadows() )
+             return 1.0f;
+ 
+@@ -180,6 +181,7 @@ struct LightShadow
+             return ProjectedShadowCube::GetVisibility( lightData.ShadowMapIndex, vPositionWs, vReceiverNormalWs );
+         if ( lightData.Type == LightType::LightTypeSpot )
+             return ProjectedShadow::GetVisibility( lightData.ShadowMapIndex, vPositionWs, vReceiverNormalWs, vPositionSs );
++#endif
+         return 1.0f;
+     }
+ };
+@@ -196,8 +198,15 @@ struct SunLight
+         const float3 vForward = -g_DirectionalLightDirection.xyz;
+         lightData.Type = (uint)LightType::LightTypeDirectional;
+         lightData.Flags = (uint)LightFlags::DiffuseEnabled | (uint)LightFlags::SpecularEnabled | (uint)LightFlags::TransmissiveEnabled;
++#if BOREALIS_MOBILE
++        lightData.LightToWorldColumns[0] = float4( vForward.x, 0.0f, 0.0f, vForward.x * 2.0e6f );
++        lightData.LightToWorldColumns[1] = float4( vForward.y, 0.0f, 0.0f, vForward.y * 2.0e6f );
++        lightData.LightToWorldColumns[2] = float4( vForward.z, 0.0f, 0.0f, vForward.z * 2.0e6f );
++        lightData.LightToWorldColumns[3] = float4( 0.0f, 0.0f, 0.0f, 1.0f );
++#else
+         lightData.LightToWorld[0] = float4( vForward, 0.0f );
+         lightData.LightToWorld[3] = float4( vForward * 2.0e6f, 1.0f );
++#endif
+         lightData.Color = g_DirectionalLightColor.rgb;
+         lightData.Radius = 3.402823466e+38f;
+         lightData.RadiusSquared = 3.402823466e+38f;
+diff --git a/sbox/classes/light_modulators.slangh b/sbox/classes/light_modulators.slangh
+index 4df4b97..50b2f04 100644
+--- a/sbox/classes/light_modulators.slangh
++++ b/sbox/classes/light_modulators.slangh
+@@ -185,7 +185,11 @@ struct LightModulators
+     // True when this view has any rectangles to evaluate. Uniform: test it once, outside light loops.
+     static bool Active()
+     {
++#if BOREALIS_MOBILE
++        return false;
++#else
+         return LightModulatorsEnabled != 0 && !LightModulatorsDisabled && LightModulatorRectangleCount > 0;
++#endif
+     }
+ 
+     static float3 Evaluate( float3 position, float3 toLight, float distanceToLight, uint first, uint count )
+diff --git a/sbox/classes/screen_space_ambient_occlusion.slangh b/sbox/classes/screen_space_ambient_occlusion.slangh
+index f8fb252..9e10c32 100644
+--- a/sbox/classes/screen_space_ambient_occlusion.slangh
++++ b/sbox/classes/screen_space_ambient_occlusion.slangh
+@@ -8,6 +8,9 @@ struct ScreenSpaceAmbientOcclusion
+     // Under MSAA, depth selects the matching AO sample.
+     static float Sample( float4 ScreenPosition )
+     {
++#if BOREALIS_MOBILE
++        return 1.0f;
++#else
+         uint index = Bindless::GetPipelineTextureIndex( asDynamicUniform( PipelineTextureSlotAO ) );
+ 
+         if ( index == 0 )
+@@ -16,6 +19,7 @@ struct ScreenSpaceAmbientOcclusion
+         Texture2D tAO = Bindless::GetTexture2D( asDynamicUniform( UniformIndex( index ) ) );
+ 
+         return MSAAUtils::SampleRed( tAO, ScreenPosition );
++#endif
+     }
+ };
+ 
+diff --git a/sbox/classes/tools_vis.slangh b/sbox/classes/tools_vis.slangh
+index e2877f3..b4378b4 100644
+--- a/sbox/classes/tools_vis.slangh
++++ b/sbox/classes/tools_vis.slangh
+@@ -86,7 +86,11 @@ struct ToolsVis
+ 
+     static bool WantsToolsVis()
+     {
++#if BOREALIS_MOBILE
++        return false;
++#else
+         return ToolsVisMode != 0;
++#endif
+     }
+ 
+     void HandleFlatOverlayColor(float3 vAlbedo, inout float4 vColor)
+diff --git a/sbox/ddgi.slangh b/sbox/ddgi.slangh
+index 497f159..569cb1b 100644
+--- a/sbox/ddgi.slangh
++++ b/sbox/ddgi.slangh
+@@ -222,7 +222,9 @@ struct DDGI
+ 
+     static bool IsEnabled()
+     {
+-        #if ( PROGRAM == VFX_PROGRAM_PS )
++        #if BOREALIS_MOBILE
++            return false;
++        #elif ( PROGRAM == VFX_PROGRAM_PS )
+             return DDGIEnabled != 0 && DDGIVolumeCount > 0;
+         #else
+             return DDGIVolumeCount > 0;
+diff --git a/sbox/final_combiner.slangh b/sbox/final_combiner.slangh
+index e41fceb..d70b250 100644
+--- a/sbox/final_combiner.slangh
++++ b/sbox/final_combiner.slangh
+@@ -248,6 +248,10 @@ PS_OUTPUT PS_FinalCombinerDoLighting( FinalCombinerInput_t f, inout LightingTerm
+ 
+ #if ( S_UNLIT )
+ 	bEmissiveApart = true;
++#else
++#if MOBILE_LIGHTING
++	ComputeMobileLighting( lightingTerms, f, f.vEmissive );
++	bEmissiveApart = false;
+ #else
+ 	#if ( S_ANISOTROPIC_GLOSS )
+ 		PS_SboxPrepareAnisotropy( f );
+@@ -263,6 +267,7 @@ PS_OUTPUT PS_FinalCombinerDoLighting( FinalCombinerInput_t f, inout LightingTerm
+ 	CalculateIndirectLighting( lightingTerms, f, nClusterIndex );
+ 
+ 	PS_SboxOccludeLighting( f, lightingTerms );
++#endif
+ 
+ 	#if defined( S_SPECULAR ) && ( S_SPECULAR == 0 )
+ 		lightingTerms.vSpecular = float3( 0.0, 0.0, 0.0 );
+diff --git a/sbox/forward_normals.slangh b/sbox/forward_normals.slangh
+index 0161875..77d44cc 100644
+--- a/sbox/forward_normals.slangh
++++ b/sbox/forward_normals.slangh
+@@ -13,7 +13,11 @@ uint ForwardNormalsPack( float3 normal, float roughness )
+ 	float3 n = normal / max( abs( normal.x ) + abs( normal.y ) + abs( normal.z ), 1e-6 );
+ 	float2 o = n.z >= 0 ? n.xy : ( 1.0 - abs( n.yx ) ) * float2( n.x >= 0 ? 1.0 : -1.0, n.y >= 0 ? 1.0 : -1.0 );
+ 	uint3 q = uint3( round( saturate( float3( o * 0.5 + 0.5, roughness ) ) * 1023.0 ) );
++#if BOREALIS_MOBILE
++	return q.x | ( q.y << 10 ) | ( q.z << 20 ) | ( 3u << 30 );
++#else
+ 	return WaveReadLaneAt( q.x | ( q.y << 10 ) | ( q.z << 20 ) | ( 3u << 30 ), WaveGetLaneIndex() );
++#endif
+ }
+ 
+ float4 ForwardNormalsUnpack( uint packed )
+diff --git a/sbox/instancing.slangh b/sbox/instancing.slangh
+index 8064954..3189371 100644
+--- a/sbox/instancing.slangh
++++ b/sbox/instancing.slangh
+@@ -24,7 +24,7 @@ float3x4 GetTransformMatrix( uint nTransformIndexID, uint nBlendIndex = 0 )
+ #if ( PROGRAM != VFX_PROGRAM_CS )
+ 	if ( g_TransformData[nTransformIndexID].m_nBlendWeightCount > 0 ) nTransformIndexID += nBlendIndex + 2;
+ #endif
+-	return g_TransformData[nTransformIndexID].transform;
++	return TransformOf( nTransformIndexID );
+ }
+ 
+ /// An instance's tint (rgb from its packed colour, alpha from its alpha) and animated vertex cache placement.
+diff --git a/sbox/lighting.slangh b/sbox/lighting.slangh
+index 0701b58..2c539b4 100644
+--- a/sbox/lighting.slangh
++++ b/sbox/lighting.slangh
+@@ -3,6 +3,7 @@
+ #ifndef VR_LIGHTING_FXC
+ #define VR_LIGHTING_FXC
+ 
++#include "sbox/platform.slangh"
+ #include "sbox/system.slangh"
+ #include "sbox/samplers.slangh"
+ #include "sbox/light_probe_volume.slangh"
+@@ -232,10 +233,12 @@ void ComputeDiffuseAndSpecularTerms( out float3 o_vDiffuseTerm, out float3 o_vSp
+ 		#endif
+ 		}
+ 
++		flSpecular = MobileRange( flSpecular, 1024.0 );
++
+ 		// Schlick's, by L.H, with the material's exponent
+ 		const float flFresnelEdge = 1.0;
+ 		float flLdotH = ClampToPositive( dot( vPositionToLightDirWs, vHalfWs ) );
+-		float3 vFresnel = f.vSpecularColor + ( ( 1.0 - f.vSpecularColor ) * flFresnelEdge * pow( 1.0 - flLdotH, f.flFresnelExponent ) );
++		float3 vFresnel = f.vSpecularColor + ( ( 1.0 - f.vSpecularColor ) * flFresnelEdge * pow( saturate( 1.0 - flLdotH ), MobileRange( f.flFresnelExponent, 8.0 ) ) );
+ 		o_vSpecularTerm = vFresnel * flSpecular;
+ 	}
+ 
+@@ -429,19 +432,22 @@ void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiv
+ }
+ 
+ /// The sun's fast path, for surfaces without baked lighting: its shadow from PrepareSunShadow.
+-void ComputeDirectionalLight( const FinalCombinerInput_t f, float3 vReceiverNormalWs, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive )
++void ComputeDirectionalLight( const FinalCombinerInput_t f, float3 vReceiverNormalWs, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive, float3 vSunColor )
+ {
+ 	if ( !g_DirectionalLightEnabled )
+ 		return;
+ 
+ 	const float2 vDiffuseExponent = ( ( 1.0 - f.vRoughness ) * 0.8 ) + 0.6;
+ 
+-	float3 vLightColor = g_DirectionalLightColor.rgb;
++	float3 vLightColor = MobileRange( vSunColor, 1024.0 );
+ 	[branch]
+ 	if ( LightModulators::Active() )
+ 		vLightColor *= LightModulators::EvaluateSun( f.vPositionWs, -g_DirectionalLightDirection.xyz );
+ 
+ 	float3 vToLightDirWs = -g_DirectionalLightDirection.xyz;
++#if BOREALIS_MOBILE
++	vToLightDirWs = clamp( vToLightDirWs, -1.0, 1.0 );
++#endif
+ 	float3 vToCameraDirWs = CalculatePositionToCameraDirWs( f.vPositionWs );
+ 	float flNDotL = ClampToPositive( dot( f.vNormalWs, vToLightDirWs ) );
+ 
+@@ -470,6 +476,11 @@ void ComputeDirectionalLight( const FinalCombinerInput_t f, float3 vReceiverNorm
+ #endif
+ }
+ 
++void ComputeDirectionalLight( const FinalCombinerInput_t f, float3 vReceiverNormalWs, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive )
++{
++	ComputeDirectionalLight( f, vReceiverNormalWs, vDiffuse, vSpecular, vTransmissive, g_DirectionalLightColor.rgb );
++}
++
+ /// Extra directional lights follow the binned lights and have full visibility when their shadow map index is invalid.
+ /// Baked surfaces receive their indexed lights through the baked loop.
+ void ComputeExtraSuns( const FinalCombinerInput_t f, float3 vReceiverNormalWs, bool bBaked, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive )
+@@ -516,6 +527,227 @@ void ComputeExtraSuns( const FinalCombinerInput_t f, float3 vReceiverNormalWs, b
+ 	}
+ }
+ 
++#if BOREALIS_MOBILE
++/// Set by LightBinnerFeature until a view has lights besides the sun: the code for them more than doubles what a pixel takes
++/// on an Adreno, lights or not.
++int NoClusteredLights < Attribute( "NoClusteredLights" ); Default( 0 ); SpecializedConstant(); >;
++
++/// Diffuse light from one local light as a rough surface has it, before its colour. What the light's own shading would be
++/// without its highlight, which takes more of a pixel than all the rest of a light.
++/// N.L to a power from 1.4 to 0.6 by roughness, through a square root instead.
++float MobileDiffuse( float flRoughness, float flNDotL )
++{
++	const float flLit = saturate( flNDotL );
++	const float flBend = flRoughness * 1.6 - 0.8;
++	return saturate( flLit + flBend * ( sqrt( flLit ) - flLit ) ) * ( 1.2 - 0.4 * flRoughness );
++}
++
++float MobileDiffuse( const FinalCombinerInput_t f, float3 vToLightDirWs )
++{
++	const float flNDotL = dot( f.vNormalWs, vToLightDirWs );
++	return MobileDiffuse( f.vRoughness.x, S_DIFFUSE_TWO_SIDED ? abs( flNDotL ) : flNDotL );
++}
++
++/// The cluster's lights, without shadows, cookies, modulators or highlights. Each value is read from the buffer once it's
++/// needed, and most lights that don't reach the pixel need two.
++void ComputeMobileLights( inout LightingTerms_t o, const FinalCombinerInput_t f, uint nClusterIndex )
++{
++	const uint nCount = min( ClusterItemCounts[Cluster::CountSlot( ClusterItemType_Light, nClusterIndex )] & ClusterCountMask, Cluster::Capacity( ClusterItemType_Light ) );
++	const uint nFirst = Cluster::IndexBase( ClusterItemType_Light, nClusterIndex );
++
++	[loop]
++	for ( uint i = 0; i < nCount; i++ )
++	{
++		const uint nLight = ClusterItemIndices[nFirst + i];
++		const float3 vToLightWs = BinnedLightBufferV2[nLight].GetPosition() - f.vPositionWs;
++		const float flDistSq = dot( vToLightWs, vToLightWs );
++		[branch]
++		if ( flDistSq > BinnedLightBufferV2[nLight].RadiusSquared )
++			continue;
++
++		const float3 vToLightDirWs = vToLightWs * rsqrt( flDistSq );
++		const float4 vCone = BinnedLightBufferV2[nLight].SpotLightInnerOuterConeCosines;
++		const float flCone = ClampToPositive( dot( vToLightDirWs, -BinnedLightBufferV2[nLight].GetDirection() ) - vCone.y ) * vCone.z;
++		const float flFalloff = CalculateDistanceFalloff( flDistSq, BinnedLightBufferV2[nLight].LinearFalloff, BinnedLightBufferV2[nLight].QuadraticFalloff, BinnedLightBufferV2[nLight].FalloffBias, 1.0 );
++		o.vDiffuse += MobileRange( BinnedLightBufferV2[nLight].Color * ( flFalloff * flCone ), 1024.0 ) * MobileDiffuse( f, vToLightDirWs );
++	}
++}
++
++/// A baked surface's lights, up to four by index: how much of the sun reaches it is returned, for the sun's own shading, and
++/// the others are added without highlights.
++float ComputeMobileBakedLights( inout LightingTerms_t o, const FinalCombinerInput_t f )
++{
++	int4 vIndices;
++	float4 vStrengths;
++	if ( LightmappedLight::UsesLightmaps() )
++		LightmappedLight::Init( f.vLightmapUV, vIndices, vStrengths );
++	else
++		SampleLightProbeVolumeIndexedDirectLighting( vIndices, vStrengths, f.vPositionWs );
++
++	// LightBinnerFeature: the sun's index and one, or 0
++	const int nSun = (int)ClusterInvCounts.w - 1;
++	const float4 vSun = float4( vIndices == nSun );
++	const float flSun = dot( vStrengths, vSun );
++	vStrengths -= vStrengths * vSun;
++
++	// The slots rotate through .x: indexed by the counter they'd be in memory
++	[loop]
++	for ( int i = 0; i < 4; i++, vIndices = vIndices.yzwx, vStrengths = vStrengths.yzwx )
++	{
++		[branch]
++		if ( vStrengths.x <= 0.0005 )
++			continue;
++
++		const uint nLight = BakedLightIndexMapping[vIndices.x].x;
++		const float3 vToLightDirWs = normalize( BinnedLightBufferV2[nLight].GetPosition() - f.vPositionWs );
++		o.vDiffuse += MobileRange( BinnedLightBufferV2[nLight].Color * vStrengths.x, 1024.0 ) * MobileDiffuse( f, vToLightDirWs );
++	}
++
++	return flSun;
++}
++#endif
++
++#if BOREALIS_MOBILE && !S_ANISOTROPIC_GLOSS && !S_SUBSURFACE_SCATTERING && !S_TWO_LOBE_SPECULAR && !S_TRANSMISSIVE && !S_RETRO_REFLECTIVE && !defined( SURFACE_LIGHT_HOOK )
++#define MOBILE_LIGHTING 1
++
++/// How much of the sun reaches a position: one tap of the nearest cascade that has it, faded out towards the end of the last.
++/// Two cascades at most (MobileRendering), both by constant index so that what doesn't change between pixels is worked out once.
++float MobileSunShadow( float3 vPositionWithOffsetWs, float3 vNormalWs )
++{
++	const float3 vToFirst = vPositionWithOffsetWs - ( g_DirectionalLightCascadeSpheres[0].xyz - g_vHighPrecisionLightingOffsetWs.xyz );
++	const float3 vToSecond = vPositionWithOffsetWs - ( g_DirectionalLightCascadeSpheres[1].xyz - g_vHighPrecisionLightingOffsetWs.xyz );
++	// Squared distances as shares of the cascades' radii
++	const float flFirst = dot( vToFirst, vToFirst ) * rcp( g_DirectionalLightCascadeSpheres[0].w );
++	const float flSecond = dot( vToSecond, vToSecond ) * rcp( g_DirectionalLightCascadeSpheres[1].w );
++	const bool bFirst = flFirst < 1.0;
++	const bool bTwo = g_DirectionalLightCascadeCount > 1;
++	const float flShare = bTwo ? ( bFirst ? 0.0 : flSecond ) : flFirst;
++
++	// A cascade that drew nothing is lit
++	const uint nEmpty = bFirst ? 2 : 4;
++	if ( g_DirectionalLightCascadeCount == 0 || flShare >= 1.0 || ( g_DirectionalLightFlags & nEmpty ) != 0 )
++		return 1.0;
++
++	const float flFirstTexel = g_DirectionalLightInverseShadowMapSize * rsqrt( dot( g_DirectionalLightWorldToShadowViewMatrices[0][0].xyz, g_DirectionalLightWorldToShadowViewMatrices[0][0].xyz ) );
++	const float flSecondTexel = g_DirectionalLightInverseShadowMapSize * rsqrt( dot( g_DirectionalLightWorldToShadowViewMatrices[1][0].xyz, g_DirectionalLightWorldToShadowViewMatrices[1][0].xyz ) );
++	const float3 vPosition = bFirst
++		? CascadeShadowPosition( 0, vPositionWithOffsetWs + vNormalWs * ( flFirstTexel * 1.5 ) )
++		: CascadeShadowPosition( 1, vPositionWithOffsetWs + vNormalWs * ( flSecondTexel * 1.5 ) );
++	const float flBias = bFirst ? g_DirectionalLightShadowBias.x : g_DirectionalLightShadowBias.y;
++	const uint nMap = bFirst ? g_DirectionalLightShadowMapTextureIndex.x : g_DirectionalLightShadowMapTextureIndex.y;
++	const float flLit = Bindless::GetTexture2D( nMap ).SampleCmpLevelZero( ShadowDepthPCFSampler, vPosition.xy, saturate( vPosition.z + flBias ) );
++	return lerp( flLit, 1.0, saturate( flShare * 5.0 - 4.0 ) );
++}
++
++/// Lighting for headsets: the sun, the bake (or probes, or the ambient colour) and the lights that reach the pixel, each worked
++/// out the short way. What it leaves out of the full lighting can hardly be told, and a pixel takes a fraction of the time.
++void ComputeMobileLighting( inout LightingTerms_t o, const FinalCombinerInput_t f, float3 vEmissive )
++{
++	const float3 vNormalWs = clamp( f.vNormalWs, -1.0, 1.0 );
++	const float3 vToCameraDirWs = clamp( CalculatePositionToCameraDirWs( f.vPositionWs ), -1.0, 1.0 );
++	const float flNDotV = saturate( dot( vNormalWs, vToCameraDirWs ) );
++	const bool bLightmap = LightmappedLight::UsesLightmaps();
++	const bool bProbe = ProbeLight::UsesProbes();
++
++	// Rougher where the normal changes fast, so highlights don't alias. The fourth power of the roughness, as GGX takes it
++	const float3 vDdx = ddx( vNormalWs );
++	const float3 vDdy = ddy( vNormalWs );
++	const float flChange = MobileRange( dot( vDdx, vDdx ) + dot( vDdy, vDdy ), 0.25 );
++	const float flSquare = f.vRoughness.x * f.vRoughness.x;
++	const float flFourth = MobileRange( flSquare * flSquare + flChange * flChange * 2.0, 1.0 );
++	const float flRoughness = sqrt( sqrt( flFourth ) );
++
++	// The bake: up to four lights and how much of each reaches the texel, the sun among them
++	o.vDiffuse = 0.0;
++	float flSun = 1.0;
++	if ( bLightmap || bProbe )
++	{
++		const float flBakedSun = ComputeMobileBakedLights( o, f );
++		flSun = PrimarySunIndexed() ? flBakedSun : 1.0;
++	}
++
++	// The sun, with its highlight
++	o.vSpecular = 0.0;
++	const float3 vSunDirWs = clamp( -g_DirectionalLightDirection.xyz, -1.0, 1.0 );
++	const float flSunNDotL = dot( vNormalWs, vSunDirWs );
++	[branch]
++	if ( g_DirectionalLightEnabled && flSunNDotL * flSun > 0.0 && !MobileOff( 8 ) )
++	{
++		const float flShadow = MobileOff( 2 ) ? 1.0 : MobileSunShadow( f.vPositionWithOffsetWs, f.vGeometricNormalWs );
++		const float3 vLight = MobileRange( g_DirectionalLightColor.rgb * flSun, 1024.0 ) * flShadow;
++		const float3 vHalfWs = normalize( vSunDirWs + vToCameraDirWs );
++		const float flNDotH = saturate( dot( vNormalWs, vHalfWs ) );
++		const float flLDotH = saturate( dot( vSunDirWs, vHalfWs ) );
++
++		// GGX with Schlick-Smith's visibility, and Schlick's fresnel
++		const float flDenominator = flNDotH * flNDotH * ( flFourth - 1.0 ) + 1.0;
++		const float flK = ( flRoughness + 1.0 ) * ( flRoughness + 1.0 ) * 0.125;
++		const float flVisibility = 4.0 * ( flSunNDotL * ( 1.0 - flK ) + flK ) * ( flNDotV * ( 1.0 - flK ) + flK );
++		const float flHighlight = MobileRange( flFourth * flSunNDotL / max( flDenominator * flDenominator * flVisibility, 1e-6 ), 1024.0 );
++		const float flGrazing = 1.0 - flLDotH;
++		const float flGrazingSquare = flGrazing * flGrazing;
++		const float3 vFresnel = f.vSpecularColor + ( 1.0 - f.vSpecularColor ) * ( flGrazingSquare * flGrazingSquare * flGrazing );
++
++		o.vDiffuse += vLight * MobileDiffuse( f.vRoughness.x, flSunNDotL );
++		o.vSpecular = vLight * vFresnel * flHighlight;
++	}
++
++	// The lights around, for views that have any
++	[branch]
++	if ( NumDynamicLights != 0 && !MobileOff( 1 ) && ( NoClusteredLights == 0 || MobileOff( 64 ) ) )
++		ComputeMobileLights( o, f, Cluster::Index( f.vPositionSs ) );
++
++	// Light from everywhere else
++	if ( bLightmap )
++	{
++		const float3 vUvw = float3( f.vLightmapUV, 0 );
++		const float3 vIrradiance = Tex2DArrayS( LightMap( 2 ), g_sTrilinearClamp, vUvw ).rgb;
++		const float4 vAhd = saturate( Tex2DArrayS( LightMap( 3 ), g_sTrilinearClamp, vUvw ) );
++		const float2 vHighlightXY = vAhd.xy * 2.0 - 1.0;
++		const float flHighlightZ = 1.0 - sqrt( dot( vHighlightXY, vHighlightXY ) );
++		const float flAmbientShare = saturate( lerp( 1.0, vAhd.z, DIRECTIONAL_LIGHTMAP_STRENGTH ) );
++
++		// The normal in the lightmap's space. The tangents are near enough to square for that
++	#if ( PS_INPUT_HAS_TANGENT_BASIS == 1 )
++		const float flFacing = max( 0.0, vHighlightXY.x * dot( vNormalWs, f.vTangentUWs ) + vHighlightXY.y * dot( vNormalWs, f.vTangentVWs ) + flHighlightZ * dot( vNormalWs, f.vGeometricNormalWs ) );
++	#else
++		const float flFacing = flHighlightZ;
++	#endif
++		const float flDirectional = ( 1.0 - flAmbientShare ) / max( flHighlightZ, DIRECTIONAL_LIGHTMAP_MINZ );
++		o.vIndirectDiffuse = MobileRange( vIrradiance * ( flAmbientShare + flFacing * flDirectional ), 1024.0 );
++		o.flBakedAmbientOcclusion = vAhd.w;
++	}
++	else if ( bProbe )
++		o.vIndirectDiffuse = MobileRange( SampleLightProbeVolume( f.vPositionWs, f.bUseBentNormalsForIndirect ? f.vBentNormalWs : vNormalWs ), 1024.0 );
++	else
++		o.vIndirectDiffuse = MobileRange( lerp( 1.0, AmbientLightColor.rgb, AmbientLightColor.a ), 1024.0 );
++
++	// What a rough surface reflects of it: Karis's fit of the reflection lookup
++	const float4 vFit = flRoughness * float4( -1.0, -0.0275, -0.572, 0.022 ) + float4( 1.0, 0.0425, 1.04, -0.04 );
++	const float flFit = min( vFit.x * vFit.x, exp2( -9.28 * flNDotV ) ) * vFit.x + vFit.y;
++	o.vIndirectSpecular = o.vIndirectDiffuse * MobileRange( f.vSpecularColor * ( vFit.z - 1.04 * flFit ) + ( vFit.w + 1.04 * flFit ), 8.0 );
++
++	// Through the back, where the material lets light through
++	o.vTransmissive = vEmissive;
++	if ( S_TRANSMISSIVE_BACKFACE_NDOTL != 0 )
++		o.vTransmissive += f.vTransmissiveMask * ( o.vIndirectDiffuse + MobileRange( g_DirectionalLightEnabled ? g_DirectionalLightColor.rgb : 0.0, 1024.0 ) * ClampToPositive( -flSunNDotL ) );
++
++	// Occlusion, with some of it bounced back by a light surface (Jimenez et al. 2016, by the colour's mean)
++	const float flBaked = sqrt( o.flBakedAmbientOcclusion );
++	const float flOpen = min( f.flAmbientOcclusion, flBaked );
++	const float flAlbedo = dot( f.vDiffuseColor, 1.0 / 3.0 );
++	const float flBounced = ( ( flOpen * ( 2.0404 * flAlbedo - 0.3324 ) + ( 0.6417 - 4.7951 * flAlbedo ) ) * flOpen + ( 2.7552 * flAlbedo + 0.6903 ) ) * flOpen;
++	const float flDiffuseOpen = saturate( max( flOpen, flBounced ) );
++	const float flSpecularOpen = min( f.flAmbientOcclusion, o.flBakedAmbientOcclusion );
++	o.vIndirectDiffuse *= flDiffuseOpen;
++	o.vIndirectSpecular *= flSpecularOpen;
++	o.vDiffuse *= lerp( 1.0, flDiffuseOpen, f.flAmbientOcclusionDirectDiffuse );
++	o.vSpecular *= lerp( 1.0, flSpecularOpen, f.flAmbientOcclusionDirectSpecular );
++}
++#else
++#define MOBILE_LIGHTING 0
++#endif
++
+ /// Pass the same cluster index to direct and indirect lighting. Transmission starts at vTransmissiveStart so emissive can
+ /// share its accumulator across the loops.
+ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t f, uint nClusterIndex, float3 vTransmissiveStart )
+@@ -527,22 +759,47 @@ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t
+ 	const bool bBaked = LightmappedLight::UsesLightmaps() || ProbeLight::UsesProbes();
+ 	const float3 vReceiverNormalWs = ShadowReceiverNormal( f );
+ 
+-	PrepareSunShadow( f, vReceiverNormalWs, bBaked );
++	if ( MobileOff( 8 ) )
++		return;
++
++	if ( !MobileOff( 2 ) )
++		PrepareSunShadow( f, vReceiverNormalWs, bBaked );
+ 
++#if BOREALIS_MOBILE
++	// One sun for every surface, by how much of it the bake says there is
++	float flSun = 1.0;
++	if ( bBaked )
++	{
++		const float flBakedSun = ComputeMobileBakedLights( o, f );
++		flSun = PrimarySunIndexed() ? flBakedSun : 1.0;
++	}
++	ComputeDirectionalLight( f, vReceiverNormalWs, o.vDiffuse, o.vSpecular, o.vTransmissive, g_DirectionalLightColor.rgb * flSun );
++#else
+ 	// A baked surface gets a baked sun through the baked loop instead, with its strength per texel (SunLight::PrimaryListed)
+ 	if ( SunLight::PrimaryListed( bBaked ) )
+ 		ComputeDirectionalLight( f, vReceiverNormalWs, o.vDiffuse, o.vSpecular, o.vTransmissive );
++#endif
+ 
++#if !BOREALIS_MOBILE
+ 	ComputeExtraSuns( f, vReceiverNormalWs, bBaked, o.vDiffuse, o.vSpecular, o.vTransmissive );
+ 
+ 	if ( DirectionalLightDebug > 0 && g_DirectionalLightCascadeCount > 0 )
+ 		o.vDiffuse += DirectionalLightShadow::GetDebugColor( f.vPositionWs );
++#endif
++
++#if BOREALIS_MOBILE
++	if ( MobileOff( 1 ) || ( NoClusteredLights != 0 && !MobileOff( 64 ) ) )
++		return;
++#endif
+ 
+ 	// A view without dynamic lights needs no cluster lookup or per-wave light test
+ 	[branch]
+ 	if ( NumDynamicLights == 0 )
+ 		return;
+ 
++#if BOREALIS_MOBILE
++	ComputeMobileLights( o, f, nClusterIndex );
++#else
+ 	ClusterRange lights = Cluster::Query( ClusterItemType_Light, nClusterIndex );
+ 
+ 	// Skip the cluster loop when every lane in the wave has an empty light list.
+@@ -554,6 +811,7 @@ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t
+ 
+ 	ClusterForEach( lights )
+ 		ComputeDirectLightingForLight( f, vReceiverNormalWs, DynamicLightConstantByIndex( lights.Item ), o.vDiffuse, o.vSpecular, o.vTransmissive, false, nFeatures != 0 );
++#endif
+ }
+ 
+ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t f )
+@@ -592,6 +850,8 @@ void CalcBakedLightingForLight( const FinalCombinerInput_t f, float3 vReceiverNo
+ /// and 1, strengths stored as square roots) or probe voxel, each light added once.
+ void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f )
+ {
++	// Mobile surfaces have them from ComputeDirectLighting
++#if !BOREALIS_MOBILE
+ 	if ( !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
+ 		return;
+ 
+@@ -653,6 +913,7 @@ void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f
+ 
+ 		CalcBakedLightingForLight( f, vReceiverNormalWs, nLight, flStrength, o.vDiffuse, o.vSpecular, o.vTransmissive );
+ 	}
++#endif
+ }
+ 
+ /// How much to scale a cube map's reflection so its brightness matches the surface's baked diffuse (flTargetLuminance): the
+@@ -776,7 +1037,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
+ 		// Unbaked: the ambient colour, which the cube maps' diffuse takes over from below by its alpha
+ 		bHasBakedLighting = false;
+ 		bNormalizeCubes = false;
+-		lightingTerms.vIndirectDiffuse = lerp( 1.0f, AmbientLightColor.rgb, AmbientLightColor.a );
++		lightingTerms.vIndirectDiffuse = MobileRange( lerp( 1.0f, AmbientLightColor.rgb, AmbientLightColor.a ), 1024.0 );
+ 	}
+ 
+ 	// DDGI after the baked paths, which add direct light to the terms above
+@@ -799,6 +1060,11 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
+ 
+ 	float flCovered = 0;
+ 
++#if BOREALIS_MOBILE
++	// No cube maps: the light around stands in for what a rough surface reflects
++	bHasBakedLighting = true;
++	vCubeSpecular = lightingTerms.vIndirectDiffuse * CalcBRDFReflectionFactor( flNDotV, flIsotropicRoughness, f.vSpecularColor );
++#else
+ 	ClusterRange cubes = Cluster::Query( ClusterItemType_EnvMap, nClusterIndex );
+ 
+ 	// Specular dropped: the cubes are walked only for an unbaked surface's diffuse
+@@ -891,6 +1157,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
+ 		if ( blend.Cover( flCovered ) )
+ 			break;
+ 	}
++#endif
+ 
+ 	if ( DynamicReflections::IsEnabled() && !s_bSpecularDropped && !s_bScreenReflectionsDropped )
+ 	{
+diff --git a/sbox/morph.slangh b/sbox/morph.slangh
+index ad4ed2f..8c5e3e9 100644
+--- a/sbox/morph.slangh
++++ b/sbox/morph.slangh
+@@ -25,7 +25,7 @@ struct MorphSubrectData_t
+ /// An instance's atlas subrect, kept in the spare elements of its morph entry (the one after its first).
+ MorphSubrectData_t CalculateMorphSubrectData( uint nTransformIndexID )
+ {
+-	float3x4 m = g_TransformData[nTransformIndexID + 1].transform;
++	float3x4 m = TransformOf( nTransformIndexID + 1 );
+ 	MorphSubrectData_t data;
+ 	data.flUOffset = m[0][2];
+ 	data.flURange = m[0][3];
+diff --git a/sbox/platform.slangh b/sbox/platform.slangh
+new file mode 100644
+index 0000000..0c4cc7a
+--- /dev/null
++++ b/sbox/platform.slangh
+@@ -0,0 +1,28 @@
++#ifndef PLATFORM_SLANGH
++#define PLATFORM_SLANGH
++
++// 1 in shaders compiled for a phone or a headset (Launcher/BorealisAndroid): their drivers take minutes over the whole
++// lighting. Lights, the sun's shadow, lightmaps, probes and distance fog stay. Decals, cube maps, screen-space effects, DDGI,
++// volumetric fog, cookies, modulators, local shadows and the tools' views go.
++#ifndef BOREALIS_MOBILE
++	#define BOREALIS_MOBILE 1
++#endif
++
++#if BOREALIS_MOBILE
++/// What to leave out, for a driver that can't compile it all: 1 the cluster's lights, 2 the sun's shadow, 4 fog, 8 every
++/// light, 16 lighting (ShaderSpecializer). To compare speeds: 32 lights drawn by the loop other platforms use, 64 lights and
++/// fog kept in views without them. 0 in a pipeline that doesn't say.
++[vk::constant_id( 65600 )] const uint kMobileOff = 0;
++bool MobileOff( uint part ) { return ( kMobileOff & part ) != 0; }
++
++/// A colour or a factor from a buffer, held to what it can be. Only what's known to fit is worked out with 16 bits, which takes
++/// an Adreno half as long (HalfPrecision.cs), and a value from a buffer could be anything.
++__generic<let N : int> vector<float, N> MobileRange( vector<float, N> value, float most ) { return clamp( value, 0.0, most ); }
++float MobileRange( float value, float most ) { return clamp( value, 0.0, most ); }
++#else
++__generic<let N : int> vector<float, N> MobileRange( vector<float, N> value, float most ) { return value; }
++float MobileRange( float value, float most ) { return value; }
++bool MobileOff( uint part ) { return false; }
++#endif
++
++#endif
+diff --git a/sbox/shading_model.slangh b/sbox/shading_model.slangh
+index fb53c4a..6a750e3 100644
+--- a/sbox/shading_model.slangh
++++ b/sbox/shading_model.slangh
+@@ -92,6 +92,17 @@ struct ShadingModelStandard
+             // Roughness adjusted to fix geometric specular aliasing
+             o.vRoughness.xy = AdjustRoughnessByGeometricNormal(o.vRoughness.xy, o.vNormalWs.xyz);
+         }
++
++#if BOREALIS_MOBILE
++        o.vNormalWs = clamp( o.vNormalWs, -1.0, 1.0 );
++        o.vRoughness = MobileRange( o.vRoughness, 1.0 );
++        o.vDiffuseColor = MobileRange( o.vDiffuseColor, 8.0 );
++        o.vSpecularColor = MobileRange( o.vSpecularColor, 8.0 );
++        o.vEmissive = MobileRange( o.vEmissive, 4096.0 );
++        o.vTransmissiveMask = MobileRange( o.vTransmissiveMask, 8.0 );
++        o.flAmbientOcclusion = MobileRange( o.flAmbientOcclusion, 1.0 );
++        o.flOpacity = MobileRange( o.flOpacity, 1.0 );
++#endif
+         
+         return o;    
+     }
+diff --git a/sbox/shadows/directional_light_shadow.slangh b/sbox/shadows/directional_light_shadow.slangh
+index 4624bda..1145145 100644
+--- a/sbox/shadows/directional_light_shadow.slangh
++++ b/sbox/shadows/directional_light_shadow.slangh
+@@ -193,6 +193,16 @@ struct DirectionalLightShadow
+ 
+     static float GetVisibilityWithOffset( float3 positionWithOffsetWs, float3 normalWs, float4 vPositionSs )
+     {
++#if BOREALIS_MOBILE
++		// One tap of one cascade, faded out at the end of the last instead of blended
++		float3 position;
++		const int cascade = FindCascadeWithOffset( positionWithOffsetWs, position );
++		if ( cascade < 0 )
++			return 1.0;
++
++		const float shadow = SampleCascadeWithOffset( cascade, positionWithOffsetWs, normalWs, vPositionSs.xy );
++		return cascade == (int)g_DirectionalLightCascadeCount - 1 ? lerp( 1.0, shadow, CascadeBlendWeight( cascade, positionWithOffsetWs ) ) : shadow;
++#else
+         float ssShadow = SampleScreenSpaceShadow( vPositionSs );
+ 
+         if ( g_DirectionalLightCascadeCount == 0 )
+@@ -240,6 +250,7 @@ struct DirectionalLightShadow
+ 		}
+ 
+ 		return visibility * ssShadow;
++#endif
+     }
+ 
+     // Inside a divergent light loop, pass a receiver normal computed before the loop.
+diff --git a/sbox/shadows/projected_shadow.slangh b/sbox/shadows/projected_shadow.slangh
+index b110f9e..9beae52 100644
+--- a/sbox/shadows/projected_shadow.slangh
++++ b/sbox/shadows/projected_shadow.slangh
+@@ -9,7 +9,13 @@
+ 
+ struct ProjectedShadowStruct
+ {
++#if BOREALIS_MOBILE
++	// As BinnedLight's
++	float4 WorldToShadowColumns[4];
++	property float4x4 WorldToShadowMatrix { get { return transpose( float4x4( WorldToShadowColumns[0], WorldToShadowColumns[1], WorldToShadowColumns[2], WorldToShadowColumns[3] ) ); } }
++#else
+ 	float4x4 WorldToShadowMatrix;
++#endif
+ 	uint ShadowMapTextureIndex;
+ 	float InvShadowMapRes;
+ 	float ShadowHardness;
+diff --git a/sbox/shadows/shadow_filtering.slangh b/sbox/shadows/shadow_filtering.slangh
+index 7d6cee8..c2efea7 100644
+--- a/sbox/shadows/shadow_filtering.slangh
++++ b/sbox/shadows/shadow_filtering.slangh
+@@ -152,15 +152,16 @@ float SampleShadowTent( ShadowPCFInput i, uint nAxisTaps )
+ float SampleShadowPCF( ShadowPCFInput i )
+ {
+     // Compute effects don't need high quality shadows and can be very performance sensitive, so force low quality PCF for them
+-    #ifdef FORCE_BILINEAR_PCF_SHADOWS_ONLY
++    #if defined( FORCE_BILINEAR_PCF_SHADOWS_ONLY ) || BOREALIS_MOBILE
+         return i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, i.ShadowPos.xy, saturate( i.ShadowPos.z + i.Bias ) );
+-    #endif
++    #else
+ 
+     uint filter = UserShadowFilterQuality;
+     if ( filter == 0 )
+         return i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, i.ShadowPos.xy, saturate( i.ShadowPos.z + i.Bias ) );
+ 
+     return SampleShadowTent( i, filter == 1 ? 2 : filter == 2 ? 3 : 4 );
++    #endif
+ }
+ 
+ #endif
+diff --git a/sbox/surface.slang b/sbox/surface.slang
+index 02f4028..47f79fc 100644
+--- a/sbox/surface.slang
++++ b/sbox/surface.slang
+@@ -130,7 +130,7 @@ public float3 DecodeNormal( float3 encoded )
+ public float3 TransformNormal( float3 tangentNormal, float3 normal, float3 tangentU, float3 tangentV )
+ {
+ 	tangentNormal.y = -tangentNormal.y;
+-	return normalize( tangentNormal.x * normalize( tangentU ) + tangentNormal.y * normalize( tangentV ) + tangentNormal.z * normal );
++	return normalize( tangentNormal.x * tangentU + tangentNormal.y * tangentV + tangentNormal.z * normal );
+ }
+ 
+ /// math_general.fxc's ComputeNormalFromRGTexture: a two-channel normal map's texel as a tangent-space normal.
+@@ -143,9 +143,8 @@ public float3 ComputeNormalFromRGTexture( float2 texel )
+ /// math_general.fxc's sRGB conversions, for converted shaders.
+ public float3 SrgbGammaToLinear( float3 c )
+ {
+-	float3 linearSegment = c / 12.92;
+-	float3 expSegment = pow( ( c / 1.055 ) + ( 0.055 / 1.055 ), float3( 2.4, 2.4, 2.4 ) );
+-	return float3( c.r <= 0.04045 ? linearSegment.r : expSegment.r, c.g <= 0.04045 ? linearSegment.g : expSegment.g, c.b <= 0.04045 ? linearSegment.b : expSegment.b );
++	// A fit instead of powers, within a thousandth or so
++	return c * ( c * ( c * 0.305306011 + 0.682171111 ) + 0.012522878 );
+ }
+ 
+ public float3 SrgbLinearToGamma( float3 c )
+diff --git a/sbox/surface_passes.slangh b/sbox/surface_passes.slangh
+index e768424..e350b3f 100644
+--- a/sbox/surface_passes.slangh
++++ b/sbox/surface_passes.slangh
+@@ -472,6 +472,15 @@ void SurfaceLightHook( float3 direction, float3 color, float attenuation, float
+ }
+ #endif
+ 
++#if BOREALIS_MOBILE
++// The generated entries go through a wave's draws one at a time with these, so a texture's index is the same across it. No
++// subgroups here: each pixel takes its own, once.
++#define WaveReadLaneFirst( x ) ( x )
++#define QuadReadAcrossX( x ) 0u
++#define QuadReadAcrossY( x ) 0u
++#define QuadReadAcrossDiagonal( x ) 0u
++#endif
++
+ /// Set per pipeline when an opaque object's tint alpha is below one.
+ [vk::constant_id( 3 )] const bool kSurfaceOpaqueFade = false;
+ 
+@@ -528,7 +537,7 @@ float4 SurfaceShadeCombiner( PixelInput i, SurfaceOutput s, uint opacityTexture,
+ 	if ( s.Coverage < 1.0 ) clip( s.Coverage - ( spread ? 1.0 / 255.0 : 0.5 ) );
+ 
+ 	ClassicMaterial m = ToClassicMaterial( i, s );
+-#if ( !S_MODE_DEPTH )
++#if ( !S_MODE_DEPTH && !BOREALIS_MOBILE )
+ 	// Not in the depth pass, which writes nothing but alpha to coverage: decals don't change opacity
+ 	Decals::Apply( m.WorldPosition, m );
+ #endif
+@@ -578,7 +587,7 @@ float4 SurfaceShadeCombiner( PixelInput i, SurfaceOutput s, uint opacityTexture,
+ 	LightingTerms_t terms = InitLightingTerms();
+ 	PS_OUTPUT o;
+ 	[branch]
+-	if ( s.Unlit && !DepthNormals::WantsDepthNormals() ) o.vColor = float4( f.vDiffuseColor + f.vEmissive, f.flOpacity );   // S_UNLIT's colour
++	if ( ( s.Unlit || MobileOff( 16 ) ) && !DepthNormals::WantsDepthNormals() ) o.vColor = float4( f.vDiffuseColor + f.vEmissive, f.flOpacity );   // S_UNLIT's colour
+ 	else
+ 	{
+ 		o = PS_FinalCombinerDoLighting( f, terms );
+diff --git a/sbox/system.slangh b/sbox/system.slangh
+index 5b4d005..05c550a 100644
+--- a/sbox/system.slangh
++++ b/sbox/system.slangh
+@@ -3,6 +3,8 @@
+ #ifndef SYSTEM_FXC
+ #define SYSTEM_FXC
+ 
++#include "sbox/platform.slangh"
++
+ // Paste or stringize after the arguments have expanded
+ #define TOKENPASTE2(x, y) x##y
+ #define TOKEN_STRINGIZE( L ) #L
+diff --git a/sbox/terrain/splat.slangh b/sbox/terrain/splat.slangh
+index 6ac180c..c4052ee 100644
+--- a/sbox/terrain/splat.slangh
++++ b/sbox/terrain/splat.slangh
+@@ -212,6 +212,55 @@
+ 
+     Material Terrain_SplatControlQuad( float2 localPos, float2 localDdx, float2 localDdy, uint4 controlBits, float4 quadWeights )
+     {
++#if BOREALIS_MOBILE
++        // The two materials that cover most of the pixel, of those its four texels name. Without arrays, loops or a path for
++        // each kind of quad: an Adreno keeps arrays in memory, and gets slower with everything a shader has in it
++        const uint4 bases = controlBits & 0x1F;
++        const uint4 overlays = ( controlBits >> 5 ) & 0x1F;
++        const float4 overlayWeights = quadWeights * ( float4( ( controlBits >> 10 ) & 0xFF ) * ( 1.0 / 255.0 ) );
++        const float4 baseWeights = quadWeights - overlayWeights;
++
++        #define TERRAIN_COVER( id ) ( dot( baseWeights, float4( bases == ( id ) ) ) + dot( overlayWeights, float4( overlays == ( id ) ) ) )
++        float4 baseCover = float4( TERRAIN_COVER( bases.x ), TERRAIN_COVER( bases.y ), TERRAIN_COVER( bases.z ), TERRAIN_COVER( bases.w ) );
++        float4 overlayCover = float4( TERRAIN_COVER( overlays.x ), TERRAIN_COVER( overlays.y ), TERRAIN_COVER( overlays.z ), TERRAIN_COVER( overlays.w ) );
++        #undef TERRAIN_COVER
++
++        uint first = 0, second = 0;
++        float firstCover = 0.0, secondCover = 0.0;
++        #define TERRAIN_MOST( id, cover, most, mostCover ) { const bool more = ( cover ) > mostCover; most = more ? ( id ) : most; mostCover = more ? ( cover ) : mostCover; }
++        #define TERRAIN_MOST_OF_ALL( most, mostCover ) \
++            TERRAIN_MOST( bases.x, baseCover.x, most, mostCover ) TERRAIN_MOST( bases.y, baseCover.y, most, mostCover ) \
++            TERRAIN_MOST( bases.z, baseCover.z, most, mostCover ) TERRAIN_MOST( bases.w, baseCover.w, most, mostCover ) \
++            TERRAIN_MOST( overlays.x, overlayCover.x, most, mostCover ) TERRAIN_MOST( overlays.y, overlayCover.y, most, mostCover ) \
++            TERRAIN_MOST( overlays.z, overlayCover.z, most, mostCover ) TERRAIN_MOST( overlays.w, overlayCover.w, most, mostCover )
++        TERRAIN_MOST_OF_ALL( first, firstCover )
++        baseCover *= float4( bases != first );
++        overlayCover *= float4( overlays != first );
++        TERRAIN_MOST_OF_ALL( second, secondCover )
++        #undef TERRAIN_MOST_OF_ALL
++        #undef TERRAIN_MOST
++
++        const float2 tileUV = localPos / TERRAIN_SPLAT_TILE_UNITS;
++        const float2 tileDdx = localDdx / TERRAIN_SPLAT_TILE_UNITS;
++        const float2 tileDdy = localDdy / TERRAIN_SPLAT_TILE_UNITS;
++        float firstHeight;
++        Material o = Terrain_SampleLayer( g_TerrainMaterials[first], tileUV, tileDdx, tileDdy, firstHeight );
++        [branch]
++        if ( secondCover > 0.004 )
++        {
++            float secondHeight;
++            const Material other = Terrain_SampleLayer( g_TerrainMaterials[second], tileUV, tileDdx, tileDdy, secondHeight );
++            float blend = secondCover / ( firstCover + secondCover );
++            if ( Terrain::Get().HeightBlending )
++                blend = Terrain_HeightBlendWeight( blend, firstHeight, secondHeight, Terrain::Get().HeightBlendSharpness );
++            o.Albedo = lerp( o.Albedo, other.Albedo, blend );
++            o.Normal = lerp( o.Normal, other.Normal, blend );
++            o.Roughness = lerp( o.Roughness, other.Roughness, blend );
++            o.AmbientOcclusion = lerp( o.AmbientOcclusion, other.AmbientOcclusion, blend );
++            o.Metalness = lerp( o.Metalness, other.Metalness, blend );
++        }
++        return o;
++#else
+         CompactTerrainMaterial mat00 = CompactTerrainMaterial::Decode( controlBits.x );
+         CompactTerrainMaterial mat10 = CompactTerrainMaterial::Decode( controlBits.y );
+         CompactTerrainMaterial mat01 = CompactTerrainMaterial::Decode( controlBits.z );
+@@ -301,6 +350,7 @@
+             mergedIndices, mergedWeights );
+ 
+         return Terrain_SplatStack( localPos, localDdx, localDdy, mergedIndices, mergedWeights );
++#endif
+     }
+ 
+ #endif // PROGRAM == VFX_PROGRAM_PS
+diff --git a/sbox/transform.slangh b/sbox/transform.slangh
+index d5f8d83..7989683 100644
+--- a/sbox/transform.slangh
++++ b/sbox/transform.slangh
+@@ -3,12 +3,20 @@
+ #define TRANSFORM_BUFFER_FXC
+ 
+ #include "sbox/encoding.slangh"
++#include "sbox/platform.slangh"
++
++// Adreno's compiler can fail on a matrix in a storage buffer (binned_light.slangh). Vertex shaders' work, so only skinning reads rows
++#define TRANSFORM_ROWS ( BOREALIS_MOBILE && ( PROGRAM == VFX_PROGRAM_CS ) )
+ 
+ /// One entry of the transform buffer, 64 bytes. A mesh's first entry is its object transform and its second the
+ /// translucency/morph one; a skinned mesh's two come first and its bones follow.
+ struct TransformBufferData_t
+ {
++#if TRANSFORM_ROWS
++	float4 rows[3];
++#else
+ 	row_major float3x4 transform;
++#endif
+ 	float m_fAlpha;
+ 	uint m_vTintRGB888;           // tint, 8 bits a channel, red highest
+ 	uint m_nVertexCacheOffset;    // first vertex in the animated vertex cache, for meshes skinned on the GPU
+@@ -17,6 +25,15 @@ struct TransformBufferData_t
+ 
+ StructuredBuffer<TransformBufferData_t> g_TransformData < Attribute( "g_TransformBuffer" ); >;
+ 
++float3x4 TransformOf( uint n )
++{
++#if TRANSFORM_ROWS
++	return float3x4( g_TransformData[n].rows[0], g_TransformData[n].rows[1], g_TransformData[n].rows[2] );
++#else
++	return g_TransformData[n].transform;
++#endif
++}
++
+ // Vertices skinned and morphed by the compute pass, 24 bytes each
+ ByteAddressBuffer g_animatedVertexCache EXTERNAL_DESC_SET( t, g_globalLateBoundBindlessSet, 3 );
+ 
+diff --git a/sbox/ui/lighting.slangh b/sbox/ui/lighting.slangh
+index 674a1d1..9a8af1b 100644
+--- a/sbox/ui/lighting.slangh
++++ b/sbox/ui/lighting.slangh
+@@ -1,8 +1,10 @@
+ #ifndef UI_LIGHTING_HLSL
+ #define UI_LIGHTING_HLSL
+ 
++#include "sbox/platform.slangh"
++
+ // Only a world panel lights itself: checking the lighting library costs every other compile as much as its own code
+-#if D_WORLDPANEL
++#if D_WORLDPANEL && !BOREALIS_MOBILE
+ #include "sbox/lighting.slangh"
+ #endif
+ 
+@@ -10,7 +12,7 @@ bool g_bWorldPanelLighting < Attribute( "WorldPanelLighting" ); Default( 0 ); >;
+ 
+ float4 UI_ApplyLighting( float4 positionPs, float4 color )
+ {
+-	#if D_WORLDPANEL
++	#if D_WORLDPANEL && !BOREALIS_MOBILE
+ 	if ( g_bWorldPanelLighting )
+ 	{
+ 		// Reconstruct from raster depth so screen-space path quads use the same surface as regular UI geometry.
+diff --git a/sbox/volumetric_fog.slangh b/sbox/volumetric_fog.slangh
+index 9be1f6c..239a94a 100644
+--- a/sbox/volumetric_fog.slangh
++++ b/sbox/volumetric_fog.slangh
+@@ -33,9 +33,13 @@ float4 CalculateVolumetricFog( float3 vPositionWs, float2 vPositionSs )
+ /// A colour seen through the fog in front of it.
+ float3 ApplyVolumetricFog( float3 vColor, float3 vPositionWs, float2 vPositionSs )
+ {
++#if BOREALIS_MOBILE
++	return vColor;
++#else
+ 	if ( !g_bVolumetricFogEnabled ) return vColor;
+ 	float4 fog = CalculateVolumetricFog( vPositionWs, vPositionSs );
+ 	return fog.rgb + vColor * fog.aaa;
++#endif
+ }
+ 
+ /// The fog's transmittance in front of a position; 1 without fog.
+diff --git a/skin.shader b/skin.shader
+index 0bb5f28..b3bbcbe 100644
+--- a/skin.shader
++++ b/skin.shader
+@@ -16,14 +16,14 @@ public struct Skin : ISurface
+ 	[Attribute( "EyeOcclusionViewProj" )] float4x4 g_matSkinFaceOcclusionWorldToTexture;
+ 
+ 	[Group( "Shadows" ), Feature( "F_DO_NOT_CAST_SHADOWS" )] bool DoNotCastShadows;
+-	[Group( "Translucent" ), Feature( "F_ALPHA_TEST" ), AlphaTest] bool UseAlphaTest;
+-	[Group( "Translucent" ), Feature( "F_TRANSLUCENT" ), Options( "Opaque | Translucent" ), Blend( BlendMode.Alpha )] bool UseTranslucent;
+-	[Group( "Per-Instance Tint Mask" ), Feature( "F_TINT_MASK" )] bool UseTintMask;
++	[Group( "Translucent" ), Feature( "F_ALPHA_TEST" ), AlphaTest, Specialize] bool UseAlphaTest;
++	[Group( "Translucent" ), Feature( "F_TRANSLUCENT" ), Options( "Opaque | Translucent" ), Blend( BlendMode.Alpha ), Specialize] bool UseTranslucent;
++	[Group( "Per-Instance Tint Mask" ), Feature( "F_TINT_MASK" ), Specialize] bool UseTintMask;
+ 	[Group( "Skin" ), Feature( "F_USE_PER_VERTEX_CURVATURE" )] bool PerVertexCurvature;   // Retained for material compatibility.
+-	[Group( "Skin" ), Feature( "F_USE_BENT_NORMALS" )] bool UseBentNormals;
+-	[Group( "Skin" ), Feature( "F_USE_FACE_OCCLUSION_TEXTURE" )] bool UseFaceOcclusion;
+-	[Group( "Skin" ), Feature( "F_SSS_MASK" )] bool UseSssMask;
+-	[Group( "Skin" ), Feature( "F_AGE_TEXTURE" ), Rule( "Allow1( UseAlphaTest, UseTranslucent, UseTintMask, UseSssMask )", "Translucent, Alpha Test, Tint Mask, and Sss Mask are not compatible" )] bool UseAgeTexture;
++	[Group( "Skin" ), Feature( "F_USE_BENT_NORMALS" ), Specialize] bool UseBentNormals;
++	[Group( "Skin" ), Feature( "F_USE_FACE_OCCLUSION_TEXTURE" ), Specialize] bool UseFaceOcclusion;
++	[Group( "Skin" ), Feature( "F_SSS_MASK" ), Specialize] bool UseSssMask;
++	[Group( "Skin" ), Feature( "F_AGE_TEXTURE" ), Rule( "Allow1( UseAlphaTest, UseTranslucent, UseTintMask, UseSssMask )", "Translucent, Alpha Test, Tint Mask, and Sss Mask are not compatible" ), Specialize] bool UseAgeTexture;
+ 	[Group( "Animation" ), Feature( "F_WRINKLE" )] bool Wrinkle;   // Retained for material compatibility.
+ 
+ 	// The preintegrated scattering's lookup (the material's diffuse falloff)
+@@ -76,7 +76,7 @@ public struct Skin : ISurface
+ 	[Group( "Translucent" ), Range( 0.01, 0.99 ), ShowIf( "UseAlphaTest != 0" )] float AlphaTestReference = 0.5;
+ 	[Group( "Translucent" ), Range( 0, 1 ), ShowIf( "UseAlphaTest != 0" )] float AntiAliasedEdgeStrength = 1;
+ 	[Group( "Translucent" ), Range( 0, 1 ), ShowIf( "UseTranslucent != 0" )] float OpacityScale = 1;
+-	[Group( "Fog", 300 )] bool FogEnabled = true;
++	[Group( "Fog", 300 ), Specialize] bool FogEnabled = true;
+ 
+ 	/// vr_common.fxc's DecodeHemiOctahedronNormal, with the tools' y flip skin.shader makes.
+ 	static float3 HemiOctahedron( float2 rg )
+diff --git a/standard.shader b/standard.shader
+index cf5c25c..68ee68b 100644
+--- a/standard.shader
++++ b/standard.shader
+@@ -11,26 +11,26 @@ public struct Standard : ISurface
+ 	[Sampler( Filter.Anisotropic, Address.Wrap )] SamplerState g_StandardDefault;
+ 
+ 	// Compiled texture packing: 0 complex, 1 simple, 2 generic.
+-	[Source( "Shader: complex simple generic" ), Range( 0, 2 )] int Packing;
++	[Source( "Shader: complex simple generic" ), Range( 0, 2 ), Specialize] int Packing;
+ 
+-	[Group( "Translucent" ), Feature( "F_ALPHA_TEST" ), AlphaTest] bool UseAlphaTest;
+-	[Group( "Translucent" ), Feature( "F_TRANSLUCENT" ), Blend( BlendMode.Alpha )] bool UseTranslucent;
+-	[Group( "Translucent" ), Feature( "F_ADDITIVE_BLEND" ), Blend( BlendMode.Additive )] bool UseAdditiveBlend;
+-	[Group( "Color" ), Feature( "F_TINT_MASK" )] bool UseTintMask;
++	[Group( "Translucent" ), Feature( "F_ALPHA_TEST" ), AlphaTest, Specialize] bool UseAlphaTest;
++	[Group( "Translucent" ), Feature( "F_TRANSLUCENT" ), Blend( BlendMode.Alpha ), Specialize] bool UseTranslucent;
++	[Group( "Translucent" ), Feature( "F_ADDITIVE_BLEND" ), Blend( BlendMode.Additive ), Specialize] bool UseAdditiveBlend;
++	[Group( "Color" ), Feature( "F_TINT_MASK" ), Specialize] bool UseTintMask;
+ 	// Anisotropic gloss stores U and V roughness in their own texture and only the normal in the normal map's RG
+-	[Group( "PBR" ), Feature( "F_ANISOTROPIC_GLOSS" )] bool UseAnisotropicGloss;
+-	[Group( "Normal" ), Feature( "F_SCALE_NORMAL_MAP" )] bool UseNormalMapScale;
+-	[Group( "PBR" ), Feature( "F_SELF_ILLUM" )] bool UseSelfIllum;
+-	[Group( "Detail Texture" ), Feature( "F_DETAIL_TEXTURE" ), Options( "None | Mod2X | Overlay | Normals | Overlay and Normals" ), Range( 0, 4 )] int DetailMode;
+-	[Group( "PBR" ), Feature( "F_METALNESS_TEXTURE" )] bool UseMetalnessTexture;
++	[Group( "PBR" ), Feature( "F_ANISOTROPIC_GLOSS" ), Specialize] bool UseAnisotropicGloss;
++	[Group( "Normal" ), Feature( "F_SCALE_NORMAL_MAP" ), Specialize] bool UseNormalMapScale;
++	[Group( "PBR" ), Feature( "F_SELF_ILLUM" ), Specialize] bool UseSelfIllum;
++	[Group( "Detail Texture" ), Feature( "F_DETAIL_TEXTURE" ), Options( "None | Mod2X | Overlay | Normals | Overlay and Normals" ), Range( 0, 4 ), Specialize] int DetailMode;
++	[Group( "PBR" ), Feature( "F_METALNESS_TEXTURE" ), Specialize] bool UseMetalnessTexture;
+ 	// Streams the mesh's second uv set, which the detail texture, its mask, occlusion, tint mask and self-illumination can read
+-	[Group( "Secondary UV" ), Feature( "F_SECONDARY_UV" )] bool SecondaryUv;
+-	[Group( "PBR" ), Feature( "F_TRANSMISSIVE_BACKFACE_NDOTL" )] bool UseBackfaceTransmission;
++	[Group( "Secondary UV" ), Feature( "F_SECONDARY_UV" ), Specialize] bool SecondaryUv;
++	[Group( "PBR" ), Feature( "F_TRANSMISSIVE_BACKFACE_NDOTL" ), Specialize] bool UseBackfaceTransmission;
+ 	[Group( "Rendering" ), Feature( "F_RENDER_BACKFACES" ), TwoSided] bool RenderBackfaces;
+ 
+ 	// Complex and simple materials always enable specular.
+ 	[Source( "F_AMBIENT_OCCLUSION_TEXTURE" )] bool UseAmbientOcclusionTexture;
+-	[Source( "F_SPECULAR" )] bool UseSpecular;
++	[Source( "F_SPECULAR" ), Specialize] bool UseSpecular;
+ 	[Source( "F_UNLIT" ), Specialize] bool UseUnlit;
+ 
+ 	// Retain these fields for material compatibility.
+@@ -97,7 +97,7 @@ public struct Standard : ISurface
+ 	[Group( "Translucent" ), Range( 0, 1 ), ShowIf( "UseAlphaTest != 0" )] float AntiAliasedEdgeStrength = 1;
+ 	[Group( "Translucent" ), Range( 0, 1 ), ShowIf( "UseTranslucent != 0" )] float OpacityScale = 1;
+ 
+-	[Group( "Fog", 300 )] bool FogEnabled = true;
++	[Group( "Fog", 300 ), Specialize] bool FogEnabled = true;
+ 
+ 	// Self-illumination: complex reads its mask as sRGB colour, generic as a linear mask
+ 	[Srgb] Texture2D SelfIllumMask;
+@@ -132,7 +132,8 @@ public struct Standard : ISurface
+ 	static float3 HemiOctahedron( float2 rg )
+ 	{
+ 		float2 d = float2( rg.x + rg.y - 1.00392163, rg.x - rg.y );
+-		return normalize( float3( d, 1.0 - abs( d.x ) - abs( d.y ) ) );
++		// TransformNormal normalizes. What's mixed with it before that is near enough
++		return float3( d, 1.0 - abs( d.x ) - abs( d.y ) );
+ 	}
+ 
+ 	/// vr_detail_texture.fxc's PhotoshopOverlay.
+diff --git a/terrain/terrain_surface_layers.slang b/terrain/terrain_surface_layers.slang
+index 565cad0..e75bc22 100644
+--- a/terrain/terrain_surface_layers.slang
++++ b/terrain/terrain_surface_layers.slang
+@@ -248,7 +248,11 @@ TerrainSample TerrainSplatCompact( float2 local, float2 localDdx, float2 localDd
+ 	TerrainData terrain = TerrainInfo();
+ 
+ 	float baseHeight;
++
++	// Most of a terrain is all one layer. The blend by height hardly changes that, so the other's textures aren't read
++	if ( packed == 0xffffffffu ) return TerrainSampleLayer( TerrainLayers[material.OverlayTextureId], tileUv, tileDdx, tileDdy, baseHeight );
+ 	TerrainSample base = TerrainSampleLayer( TerrainLayers[material.BaseTextureId], tileUv, tileDdx, tileDdy, baseHeight );
++	if ( packed == 0 ) return base;
+ 	float blend = material.GetNormalizedBlend();
+ 	if ( blend <= 0.0f && !terrain.HeightBlending ) return base;
+ 

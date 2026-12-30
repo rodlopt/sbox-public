@@ -305,6 +305,18 @@ public sealed unsafe partial class Device : IDisposable
 			ComputePushStages = pipelineLibraries ? StageAll : Bindings.Vk.StageCompute;
 			graphicsQueue = new DeviceQueue( this, Vk, queueFamilies[0], QueueType.Graphics );
 			computeQueue = computeFamily ? new DeviceQueue( this, Vk, queueFamilies[1], QueueType.Compute ) : graphicsQueue;
+			if ( usesDensityMaps )
+			{
+				try
+				{
+					RenderPasses.Maps = new DensityMaps( this, Instance, PhysicalDevice, memory );
+				}
+				catch ( GpuException e )
+				{
+					message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.DensityMaps", $"The edges of an eye are drawn as the rest: {e.Message}" ) );
+				}
+			}
+
 			if ( options.FailStartupForTests == "setup" ) throw new GpuException( "vkAllocateMemory", VkResult.ErrorOutOfDeviceMemory );
 			if ( AddressReports ) ListenForAddressBindings();
 
@@ -582,6 +594,13 @@ public sealed unsafe partial class Device : IDisposable
 			}
 
 			var asVulkan11 = options.ForceVulkan11 || options.AllowVulkan11 && properties.apiVersion < Bindings.Vk.ApiVersion13;
+			if ( options.PreferVulkan11 && !asVulkan11 && Environment.GetEnvironmentVariable( "BOREALIS_VULKAN11" ) != "0" )
+			{
+				var lacks = MissingOnVulkan11( device, properties.apiVersion );
+				asVulkan11 = lacks.Length == 0;
+				if ( !asVulkan11 ) message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.Adapter", $"{name} can't be used as a Vulkan 1.1 GPU: it has no {lacks}" ) );
+			}
+
 			var missing = asVulkan11 ? MissingOnVulkan11( device, properties.apiVersion )
 				: properties.apiVersion < Bindings.Vk.ApiVersion13 ? "Vulkan 1.3" : MissingFeatures( device );
 			if ( missing.Length > 0 )
@@ -972,6 +991,15 @@ public sealed unsafe partial class Device : IDisposable
 		var extensionFeatures = stackalloc VkExtensionFeatures[vulkan11Features.Length];
 		if ( Vulkan11 ) features.pNext = EnableVulkan11Features( extensionFeatures, extensions, e11.values, e12.values, e13.values, e13.pNext );
 
+		var densityMaps = Vulkan11 && options.CoarserEdges && DensityMaps.Supported( Instance, PhysicalDevice, deviceExtensions );
+		var densityFeatures = new VkExtensionFeatures();
+		if ( densityMaps )
+		{
+			extensions.Add( DensityMaps.Extension );
+			DensityMaps.Enable( &densityFeatures, features.pNext );
+			features.pNext = &densityFeatures;
+		}
+
 		using var strings = new NativeStrings();
 		var info = new VkDeviceCreateInfo
 		{
@@ -1002,6 +1030,7 @@ public sealed unsafe partial class Device : IDisposable
 			throw;
 		}
 
+		usesDensityMaps = densityMaps;
 		if ( Vulkan11 ) RenderPasses = new RenderPasses( vk, extensions.Contains( "VK_EXT_load_store_op_none" ) || extensions.Contains( "VK_QCOM_render_pass_store_ops" ) );
 		Presentation = extensions.Contains( "VK_KHR_swapchain" );
 		CanDisallowFullScreenExclusive = extensions.Contains( "VK_EXT_full_screen_exclusive" );
