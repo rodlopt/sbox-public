@@ -39,6 +39,9 @@
 		<Compile Include="*.cs" />
 		<Compile Include="$(Test)AppLog.cs;$(Test)ConsoleLog.cs;$(Test)DriverLog.cs;$(Test)HalfPrecision.cs;$(Test)LastExit.cs;$(Test)MemoryWatch.cs;$(Test)ShaderSpecializer.cs" Link="Shared/%(Filename)%(Extension)" />
 		<AndroidManifest Include="AndroidManifest.xml" />
+		<!-- What's compiled ahead is optimized further as soon as it's used a lot, and isn't slower while the runtime looks how:
+			the first half minute of a game was at half its speed -->
+		<AndroidEnvironment Include="environment.txt" />
 	</ItemGroup>
 
 	<!-- The engine, and everything its assemblies name -->
@@ -61,7 +64,7 @@
 		<AndroidNativeLibrary Include="$(Test)native/arm64-v8a/*.so;native/arm64-v8a/*.so" Abi="arm64-v8a" />
 		<AndroidLibrary Include="$(OpenXrLoader)" Bind="false" />
 		<AndroidResource Include="$(Packed)res/**/*" Link="Resources/$([MSBuild]::MakeRelative('$(Packed)res', '%(FullPath)'))" />
-		<AndroidAsset Include="$(Packed)core/**/*;$(Packed)game/**/*;$(Packed)ready/**/*" Link="$([MSBuild]::MakeRelative('$(Packed)', '%(FullPath)'))" />
+		<AndroidAsset Include="$(Packed)core/**/*;$(Packed)game/**/*;$(Packed)ready/**/*;$(Packed)vr_splash.png" Link="$([MSBuild]::MakeRelative('$(Packed)', '%(FullPath)'))" />
 	</ItemGroup>
 
 	<Target Name="Precompile" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ResolveFrameworkReferences;ResolveRuntimePackAssets">

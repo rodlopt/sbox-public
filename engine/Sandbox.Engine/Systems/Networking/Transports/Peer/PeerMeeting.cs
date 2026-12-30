@@ -29,15 +29,25 @@ internal sealed class PeerMeeting
 	const int Closest = 8;
 	const int AtOnce = 8;
 	const int MaxNodes = 200;
-	const int MaxPlayers = 20;
+	const int MaxPlayers = 60;
 	const long AnswerTime = 2 * Second;
 	const long LookupTime = 10 * Second;
 
 	/// <summary>
 	/// How often to look again, which is how long it can take until one who waits writes to one who came.
 	/// </summary>
-	const long LookEvery = 10 * Second;
-	const long LeaveEvery = 5 * 60 * Second;
+	const long LookEvery = 6 * Second;
+	const long LeaveEvery = 60 * Second;
+
+	/// <summary>
+	/// The table keeps those who left for half an hour or more, so silence says nothing until a while has passed.
+	/// </summary>
+	const long Quiet = 60 * Second;
+
+	/// <summary>
+	/// How often to write to someone who isn't in the table and doesn't write back.
+	/// </summary>
+	const int MaxTries = 3;
 
 	sealed class Node
 	{
@@ -51,12 +61,22 @@ internal sealed class PeerMeeting
 
 	sealed class Player
 	{
-		public long Found, NextTry, Seen;
+		public long Found, NextTry, Asked;
 
 		/// <summary>
-		/// When they first wrote, or 0.
+		/// When the table last had them, or 0.
+		/// </summary>
+		public long Seen;
+
+		/// <summary>
+		/// When they last wrote, or 0.
 		/// </summary>
 		public long Heard;
+
+		/// <summary>
+		/// How often we wrote since.
+		/// </summary>
+		public int Tries;
 	}
 
 	readonly PeerSocket socket;
@@ -67,6 +87,7 @@ internal sealed class PeerMeeting
 	readonly List<Node> nodes = new();
 	readonly Dictionary<IPEndPoint, Player> players = new();
 	readonly Dictionary<IPEndPoint, int> saidOutside = new();
+	HashSet<IPEndPoint> own = new();
 	List<IPEndPoint> known = new();
 	Task<IPEndPoint[]> resolving;
 	bool looking, saved, complained, fromFile;
@@ -119,23 +140,49 @@ internal sealed class PeerMeeting
 	/// </summary>
 	public void Want( long time )
 	{
-		if ( wantedUntil < socket.Now ) firstLook = socket.Now;
+		if ( wantedUntil < socket.Now )
+		{
+			// Our router may have forgotten us meanwhile, and then we have another address
+			(firstLook, nextLook) = (socket.Now, 0);
+			LeaveSoon();
+		}
+
 		wantedUntil = Math.Max( wantedUntil, socket.Now + time );
 	}
 
+	void LeaveSoon()
+	{
+		if ( nextLeave != 0 ) nextLeave = 1;
+	}
+
+	bool IsThere( Player player ) => player.Heard != 0 && socket.Now - player.Heard < Quiet;
+
 	/// <summary>
-	/// A search goes on: those who answered before are asked at once, and not only when it's their turn.
+	/// A search goes on, or there's news: those who are there are written to at once, and not only when it's their turn.
 	/// </summary>
 	public void AskAgain()
 	{
 		foreach ( var player in players.Values )
-			if ( player.Heard != 0 ) player.NextTry = 0;
+			if ( IsThere( player ) ) player.NextTry = 0;
 	}
+
+	/// <summary>
+	/// Tell everyone something small once, as those who didn't write yet may have heard from us.
+	/// </summary>
+	public void Tell( byte[] datagram )
+	{
+		foreach ( var address in players.Keys ) socket.Send( datagram, address );
+	}
+
+	/// <summary>
+	/// How many wrote in the last while.
+	/// </summary>
+	public int There => players.Values.Count( IsThere );
 
 	/// <summary>
 	/// Whether waiting a little longer may bring one that hasn't answered yet.
 	/// </summary>
-	public bool MayFindMore => socket.Now - firstLook < 15 * Second && (nextLeave == 0 || players.Values.Any( x => x.Heard == 0 || socket.Now - x.Heard < Second ));
+	public bool MayFindMore => socket.Now - firstLook < 15 * Second && (nextLeave == 0 || players.Values.Any( x => x.Heard == 0 || socket.Now - x.Asked < Second ));
 
 	public void Update()
 	{
@@ -147,23 +194,56 @@ internal sealed class PeerMeeting
 
 		foreach ( var (address, player) in players )
 		{
-			if ( now < player.NextTry ) continue;
-			player.NextTry = now + (now - player.Found < 30 * Second ? 2 : 12) * Second;
+			if ( now < player.NextTry || now - player.Asked < Second / 4 ) continue;
+			var inTable = player.Seen != 0;
+			if ( !inTable && player.Tries >= MaxTries ) continue;
+			player.Tries++;
+			player.Asked = now;
+			player.NextTry = now + (IsThere( player ) ? 4 : !inTable || now - player.Found < 30 * Second ? 2 : 10) * Second;
 			socket.Lobbies.Ask( address );
 		}
 	}
 
 	/// <summary>
-	/// A player wrote from this address.
+	/// A player wrote from this address. It may not be the one in the table: some routers use another one for everyone who's
+	/// written to, and a new one after a while.
 	/// </summary>
-	public void OnHeard( IPEndPoint address )
+	/// <param name="address">Where from.</param>
+	/// <param name="size">How much. Who's new has to write as much as they get, so nobody can have us flood someone else.</param>
+	public void OnHeard( IPEndPoint address, int size )
 	{
-		if ( !players.TryGetValue( address, out var player ) || player.Heard != 0 ) return;
+		var now = socket.Now;
+		if ( !players.TryGetValue( address, out var player ) )
+		{
+			if ( size < PeerProtocol.QuestionSize || now > wantedUntil || own.Contains( address ) || address.Equals( Outside ) ) return;
+			if ( Add( address ) is not { } added ) return;
+			player = added;
+		}
 
-		Log.Info( "A player on the internet answers" );
+		if ( !IsThere( player ) )
+		{
+			Log.Info( $"A player {new PeerRoute( address, false ).Describe()} answers" );
 
-		// Now that they can hear us, what we asked before has to be asked again
-		(player.Heard, player.NextTry) = (socket.Now, 0);
+			// Now that they can hear us, what we asked before has to be asked again
+			player.NextTry = 0;
+		}
+
+		(player.Heard, player.Tries) = (now, 0);
+	}
+
+	/// <summary>
+	/// Someone new, in place of who was silent for longest if there are too many. Null when all of them are there.
+	/// </summary>
+	Player Add( IPEndPoint address )
+	{
+		if ( players.Count >= MaxPlayers )
+		{
+			var silent = players.Where( x => !IsThere( x.Value ) ).OrderBy( x => Math.Max( x.Value.Found, x.Value.Heard ) ).FirstOrDefault();
+			if ( silent.Key is null ) return null;
+			players.Remove( silent.Key );
+		}
+
+		return players[address] = new() { Found = socket.Now };
 	}
 
 	void Start( long now )
@@ -186,6 +266,8 @@ internal sealed class PeerMeeting
 
 		(looking, started) = (true, now);
 		nodes.Clear();
+		saidOutside.Clear();
+		own = [.. socket.OwnAddresses()];
 		foreach ( var address in known ) nodes.Add( new() { Address = address } );
 	}
 
@@ -292,7 +374,12 @@ internal sealed class PeerMeeting
 			}
 		}
 
-		foreach ( var gone in players.Where( x => now - x.Value.Seen > 60 * Second ).Select( x => x.Key ).ToArray() ) players.Remove( gone );
+		foreach ( var (address, player) in players.ToArray() )
+		{
+			if ( now - player.Seen > Quiet ) player.Seen = 0;
+			if ( player.Seen == 0 && now - Math.Max( player.Found, player.Heard ) > Quiet ) players.Remove( address );
+		}
+
 		if ( !saved ) Save();
 	}
 
@@ -321,13 +408,7 @@ internal sealed class PeerMeeting
 	void OnPlayer( IPEndPoint address )
 	{
 		if ( address.Equals( Outside ) ) return;
-		if ( !players.TryGetValue( address, out var player ) )
-		{
-			if ( players.Count >= MaxPlayers ) return;
-			players[address] = player = new() { Found = socket.Now };
-		}
-
-		player.Seen = socket.Now;
+		if ( (players.GetValueOrDefault( address ) ?? Add( address )) is { } player ) player.Seen = socket.Now;
 	}
 
 	void OnNode( byte[] id, IPEndPoint address )
@@ -402,15 +483,19 @@ internal sealed class PeerMeeting
 		node.Token = answer.GetValueOrDefault( "token" ) as byte[];
 		if ( message.GetValueOrDefault( "ip" ) is byte[] { Length: 6 } outside && ReadAddress( outside ) is { } said )
 		{
-			// Any of them can lie
+			// Any of them can lie. Two who say the same are enough to believe that it changed, which routers do after a pause
 			var times = saidOutside[said] = saidOutside.GetValueOrDefault( said ) + 1;
-			if ( Outside is null || times > saidOutside.GetValueOrDefault( Outside ) )
+			if ( Outside is null || times > 1 && times > saidOutside.GetValueOrDefault( Outside ) )
 			{
+				if ( Outside is not null )
+				{
+					Log.Info( "The router gave this player another address, which others are told" );
+					LeaveSoon();
+				}
+
 				Outside = said;
 				players.Remove( said );
 			}
-
-			if ( saidOutside.Count > 50 ) saidOutside.Clear();
 		}
 
 		if ( answer.GetValueOrDefault( "values" ) is List<object> values )

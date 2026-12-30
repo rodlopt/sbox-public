@@ -170,6 +170,9 @@ internal static partial class VRSystem
 			return;
 		}
 
+		if ( Required && session.TryLocateGameEyes( out var left, out var right ) )
+			(gameLeftEye, gameRightEye, eyesTracked) = (left, right, true);
+
 		// The head the game places this frame's cameras from, before it reads VRInput.Head
 		cameraHead = eyesTracked ? GetHeadTransform() : null;
 		VRInput.Current ??= new VRInput( new TrackedDevice( InputSource.LeftHand ), new TrackedDevice( InputSource.RightHand ) );
@@ -181,7 +184,7 @@ internal static partial class VRSystem
 		if ( Device is not { } device )
 			return false;
 
-		session = XRSession.Create( instance, device, [FormatRgba8Srgb, FormatBgra8Srgb] );
+		session = XRSession.Create( instance, device, [FormatRgba8Srgb, FormatBgra8Srgb], MobileRendering.Enabled ? MobileRendering.LargestEyeScale : 1 );
 
 		if ( session is null )
 		{
@@ -202,6 +205,7 @@ internal static partial class VRSystem
 		if ( session is null )
 			return;
 
+		BorealisVulkanRenderBackend.JoinRenderThread();
 		if ( Device is { } device )
 		{
 			EndRenderFrame();

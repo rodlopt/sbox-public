@@ -7,6 +7,7 @@ internal sealed unsafe partial class XRSession
 {
 	const int DomainCpu = 1, DomainGpu = 2;
 	const int SustainedHigh = 50;
+	const int ApplicationMain = 1, RendererMain = 3;
 
 	/// <summary>
 	/// The rates the display can be asked to run at, slowest first; none if it can't be asked.
@@ -50,6 +51,20 @@ internal sealed unsafe partial class XRSession
 		if ( setLevel == null ) return $"{text}; clocks can't be asked for";
 		return $"{text}; high clocks: CPU {setLevel( handle, DomainCpu, SustainedHigh )}, GPU {setLevel( handle, DomainGpu, SustainedHigh )}";
 	}
+
+	/// <summary>
+	/// Tell Android's scheduler that this thread is the one that draws, or the one that runs the game, and shouldn't wait for others
+	/// or for a slow core. Returns what came of it.
+	/// </summary>
+	public string RequestThread( bool draws )
+	{
+		if ( !OperatingSystem.IsAndroid() ) return "not on Android";
+		var set = (delegate* unmanaged< nint, int, uint, XrResult >)instance.GetProc( "xrSetAndroidApplicationThreadKHR" );
+		return set == null ? "can't be asked for" : $"{set( handle, draws ? RendererMain : ApplicationMain, (uint)gettid() )}";
+	}
+
+	[System.Runtime.InteropServices.DllImport( "libc" )]
+	static extern int gettid();
 
 	/// <summary>
 	/// The rate the display runs at now, or 0 if it doesn't say.

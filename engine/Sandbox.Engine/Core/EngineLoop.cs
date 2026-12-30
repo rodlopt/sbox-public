@@ -385,10 +385,15 @@ internal static class EngineLoop
 			SceneWorld.RunEndOfFrameDeletes();
 		}
 
-		//
-		// Free anything that needs to be disposed of at end of frame, and render targets: once the render thread has drawn
-		// the frame handed to it, when it draws one
-		//
+		EndOfFrame();
+	}
+
+	/// <summary>
+	/// Free anything that needs to be disposed of at end of frame, and render targets: once the render thread has drawn
+	/// the frame handed to it, when it draws one
+	/// </summary>
+	internal static void EndOfFrame()
+	{
 		if ( BorealisVulkanRenderBackend.DrawingOnRenderThread ) DeferFrameEndDisposals();
 		else
 		{

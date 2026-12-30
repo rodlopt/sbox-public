@@ -178,7 +178,29 @@ internal static class BorealisVulkanCustomDraw
 			{
 				using var scope = new Graphics.AttributeScope( attributes );
 				view.Bind();
-				source.RenderInternal();
+				if ( !Sandbox.Rendering.TextBatch.Draws( source ) )
+				{
+					source.RenderInternal();
+					continue;
+				}
+
+				// With those after it that can be in the same draw
+				try
+				{
+					Sandbox.Rendering.TextBatch.Add( source, custom.Transform );
+					while ( i + 1 < run.Count && run[i + 1].Object is Sandbox.Rendering.BridgeCustomObject { Source: { } next } nextCustom && next.IsValid() && Sandbox.Rendering.TextBatch.Together( source, next ) )
+					{
+						i++;
+						Sandbox.Rendering.TextBatch.Add( next, nextCustom.Transform );
+					}
+
+					Sandbox.Rendering.TextBatch.Draw( source );
+				}
+				catch ( Exception e )
+				{
+					Sandbox.Rendering.TextBatch.Forget();
+					if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Error( e );
+				}
 			}
 			finally
 			{

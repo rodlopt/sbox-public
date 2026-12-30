@@ -36,6 +36,13 @@ internal static partial class VRSystem
 	/// </summary>
 	static Transform? cameraHead;
 
+	// The eyes as the game sees them, which can be a frame ahead of those that are drawn
+	static XrView gameLeftEye = XrView.Untracked, gameRightEye = XrView.Untracked;
+
+	// What the frame that's drawn was handed over with, when the game waits for the headset (WaitForFrame)
+	static Transform? drawnHead;
+	static Vector2 drawnSize;
+
 	static GpuTexture[] swapchainImages = [];
 
 	/// <summary>
@@ -69,7 +76,7 @@ internal static partial class VRSystem
 			return false;
 
 		var format = session.Format == FormatBgra8Srgb ? ImageFormat.BGRA8888 : ImageFormat.RGBA8888;
-		var size = EyeSize;
+		var size = Required ? drawnSize : EyeSize;
 		var aspect = size.x / size.y;
 		var (left, right, both) = (GetEyeView( head, LeftEye, aspect ), GetEyeView( head, RightEye, aspect ), GetEyeView( head, BothEyes( LeftEye, RightEye ), aspect ));
 
@@ -93,13 +100,13 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
-	/// The size to draw each eye at: the headset's own, less when its GPU needs that (<see cref="MobileRendering.EyeScale"/>).
+	/// The size to draw each eye at: the one the headset asks for, or what its GPU has time for (<see cref="MobileRendering.EyeScale"/>).
 	/// </summary>
 	internal static Vector2 EyeSize
 	{
 		get
 		{
-			var scale = MobileRendering.Enabled ? MobileRendering.EyeScale.Clamp( 0.25f, 1 ) : 1;
+			var scale = MobileRendering.Enabled ? MobileRendering.EyeScale.Clamp( 0.25f, session.LargestScale ) : 1;
 			return scale == 1 ? new Vector2( session.EyeWidth, session.EyeHeight ) : new Vector2( (int)(session.EyeWidth * scale) & ~7, (int)(session.EyeHeight * scale) & ~7 );
 		}
 	}
@@ -127,8 +134,8 @@ internal static partial class VRSystem
 
 		var info = new Borealis.Vulkan.TextureInfo
 		{
-			Width = (int)session.EyeWidth * 2,
-			Height = (int)session.EyeHeight,
+			Width = (int)session.ImageWidth * 2,
+			Height = (int)session.ImageHeight,
 			Depth = 1,
 			Layers = 1,
 			Mips = 1,
@@ -151,12 +158,54 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
+	/// On a headset's own chip (<see cref="Required"/>): wait for the headset's turn before the game runs the frame, and say which
+	/// thread that is. Its drawing can then be handed over (<see cref="HandOverFrame"/>) and go on while the next one runs.
+	/// </summary>
+	internal static void WaitForFrame()
+	{
+		if ( session is null )
+			return;
+
+		session.WaitFrame();
+		RequestThread( ref gameThread, draws: false );
+	}
+
+	static XRSession gameThread, drawThread;
+
+	static void RequestThread( ref XRSession asked, bool draws )
+	{
+		if ( asked == session ) return;
+		asked = session;
+		Log.Info( $"The headset: a core for {(draws ? "drawing" : "the game")}: {session.RequestThread( draws )}" );
+	}
+
+	/// <summary>
+	/// The frame the game ran is drawn next, on whichever thread.
+	/// </summary>
+	internal static void HandOverFrame()
+	{
+		if ( session is null )
+			return;
+
+		(drawnHead, drawnSize) = (cameraHead, EyeSize);
+		session.HandOverFrame();
+	}
+
+	/// <summary>
 	/// Start the headset's frame, before the window's cameras render.
 	/// </summary>
 	internal static void BeginRenderFrame()
 	{
 		if ( session is not { FrameOpen: false } || Device is not { } device )
 			return;
+
+		if ( Required )
+		{
+			if ( !session.HasFrame )
+				return;
+
+			if ( ThreadSafe.IsRenderThread ) RequestThread( ref drawThread, draws: true );
+		}
 
 		// A headset's own GPU takes most of a frame, which leaves no time to record the next one after it
 		if ( !Required ) device.Wait( lastFrameDrawn );
@@ -167,6 +216,10 @@ internal static partial class VRSystem
 
 		LeftEye = session.Views[0];
 		RightEye = session.Views[1];
+		if ( Required )
+			return;
+
+		(gameLeftEye, gameRightEye) = (LeftEye, RightEye);
 
 		// A frame is only drawn with tracked eyes
 		eyesTracked |= session.ShouldRender;
@@ -176,8 +229,9 @@ internal static partial class VRSystem
 	{
 		LeftEye = XrView.Untracked;
 		RightEye = XrView.Untracked;
+		(gameLeftEye, gameRightEye) = (LeftEye, RightEye);
 		eyesTracked = false;
-		cameraHead = null;
+		(cameraHead, drawnHead) = (null, null);
 	}
 
 	/// <summary>
@@ -196,11 +250,16 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
+	/// Whether what cameras draw stays out of the headset: a scene behind a loading screen, drawn for its shaders to be compiled.
+	/// </summary>
+	internal static bool HidesEyes { get; set; }
+
+	/// <summary>
 	/// Copy the eyes into the swap chain image, side by side. Returns false if nothing was copied.
 	/// </summary>
 	internal static bool Submit( BorealisVulkanRenderBackend backend, Texture left, Texture right )
 	{
-		if ( !ShouldRenderEyes || !session.TryAcquireImage( out var index ) )
+		if ( HidesEyes || !ShouldRenderEyes || !session.TryAcquireImage( out var index ) )
 			return false;
 
 		using ( Graphics.Scope.CreateOn( backend ) )
@@ -220,7 +279,7 @@ internal static partial class VRSystem
 	/// </summary>
 	static EyeView GetEyeView( Transform camera, XrView view, float aspect )
 	{
-		var head = cameraHead ?? GetHeadTransform();
+		var head = (Required ? drawnHead : cameraHead) ?? HeadBetween( LeftEye, RightEye );
 		var local = head.ToLocal( view.pose.GetTransform() );
 
 		var transform = new Transform(
@@ -253,12 +312,14 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
-	/// The head: halfway between the eyes.
+	/// The head as the game sees it: halfway between the eyes.
 	/// </summary>
-	internal static Transform GetHeadTransform()
+	internal static Transform GetHeadTransform() => HeadBetween( gameLeftEye, gameRightEye );
+
+	static Transform HeadBetween( in XrView leftEye, in XrView rightEye )
 	{
-		var left = LeftEye.pose.GetTransform();
-		var right = RightEye.pose.GetTransform();
+		var left = leftEye.pose.GetTransform();
+		var right = rightEye.pose.GetTransform();
 
 		return new Transform(
 			(left.Position + right.Position) / 2.0f,

@@ -1550,6 +1550,27 @@ internal sealed class SurfaceProgram : IDisposable
 	}
 
 	readonly Dictionary<ToolsKey, PipelineHandle> toolsPipelines = new();
+	readonly record struct DepthAloneKey( PassObjects Pass, VertexLayout Layout, Format Color, Format Depth, ulong Constants, SurfaceRenderState State, ulong Features, OverlayStencil Stencil );
+	readonly Dictionary<DepthAloneKey, PipelineHandle> depthAlonePipelines = new();
+
+	/// <summary>
+	/// A depth pass's pipeline for a target that has colour too, which it leaves as it is (<see cref="GpuContext.DepthAlone"/>).
+	/// </summary>
+	public PipelineHandle DepthAlonePipeline( PassObjects pass, VertexLayout layout, Format color, Format depth, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, ulong constantsKey, SurfaceRenderState state, SurfaceFeatures specialized, OverlayStencil stencil )
+	{
+		if ( !pass.Pixel.IsValid ) specialized = null;
+		if ( !depth.HasStencil() ) stencil = OverlayStencil.None;
+		var key = new DepthAloneKey( pass, layout, color, depth, constantsKey, state, specialized?.Key ?? 0, stencil );
+		lock ( pipelines )
+		{
+			if ( depthAlonePipelines.TryGetValue( key, out var made ) ) return made;
+			if ( specialized is not null ) pixelConstants = [.. pixelConstants ?? [], .. specialized.Constants];
+			var info = Info( pass, layout, Format.Unknown, depth, 1, vertexConstants, pixelConstants, state, false, false, false, false, stencil );
+			info = info with { ColorFormats = [color], Blend = [BlendState.NoWrites], DepthBias = false, Name = $"{info.Name} beside colour" };
+			using ( Zones.PipelineCreate.Start() ) made = device.Gpu.CreateGraphicsPipeline( info );
+			return depthAlonePipelines[key] = made;
+		}
+	}
 
 	PipelineHandle ToolsPipeline( PassObjects pass, VertexLayout layout, Format color, Format depth, int samples, SpecializationConstant[] vertexConstants, ulong constantsKey, SurfaceRenderState state, bool opaqueFade, bool depthEqual, bool normals, ToolsPass tools, OverlayStencil stencil )
 	{
@@ -2232,9 +2253,11 @@ internal sealed class SurfaceProgram : IDisposable
 		{
 			foreach ( var (_, pipeline) in pipelines ) device.Gpu.Destroy( pipeline );
 			foreach ( var pipeline in toolsPipelines.Values ) device.Gpu.Destroy( pipeline );
+			foreach ( var pipeline in depthAlonePipelines.Values ) device.Gpu.Destroy( pipeline );
 			foreach ( var pipeline in immediatePipelines.Values ) device.Gpu.Destroy( pipeline );
 			pipelines.Clear();
 			toolsPipelines.Clear();
+			depthAlonePipelines.Clear();
 			immediatePipelines.Clear();
 		}
 

@@ -37,6 +37,29 @@ partial class StandaloneWizard
 		internal const string PlatformCookie = "Standalone.Platform";
 
 		Widget AndroidGroup;
+		Label LoadingSceneProblem;
+
+		/// <summary>
+		/// The same as in the project's settings: a small scene that's shown while the game loads another.
+		/// </summary>
+		[Title( "Loading Scene" ), ResourceType( "scene" )]
+		public string LoadingScene { get; set; }
+
+		/// <summary>
+		/// It has to load in a moment itself, or there's nothing to see until then.
+		/// </summary>
+		void CheckLoadingScene()
+		{
+			var saved = Project.Config.GetMetaOrDefault( "LoadingScene", "" );
+			if ( (LoadingScene ?? "") != saved )
+			{
+				Project.Config.SetMeta( "LoadingScene", string.IsNullOrEmpty( LoadingScene ) ? null : LoadingScene );
+				_ = EditorUtility.Projects.Updated( Project );
+			}
+
+			if ( LoadingSceneProblem.IsValid() )
+				LoadingSceneProblem.Visible = !string.IsNullOrEmpty( LoadingScene ) && LoadingScene == Project.Config.GetMetaOrDefault( "StartupScene", "" );
+		}
 
 		private List<Preset> GetPresets()
 		{
@@ -240,14 +263,30 @@ partial class StandaloneWizard
 					AndroidGroup = BodyLayout.Add( CreateGroup( "android", "Android" ) );
 
 					AndroidGroup.Layout.Add( new InformationBox( """
-						Makes an apk for headsets like the <b>Meta Quest 2 and 3</b>, which runs on s&box's own renderer and physics.
+						Makes an apk for headsets like the Meta Quest 2 and 3, which runs on s&box's own renderer and physics.
 						- The first export takes some minutes, the next ones only build what changed
 						- A game made for VR gets the headset and hands. In any other, the head looks around from the game's camera, the controllers are a gamepad, and the interface floats in front of the player
 						- There's no Steam or text chat yet. Voice chat works, and asks the player for the microphone when the game first wants it. Players on the same Wi-Fi or over the internet connect to each other
+						- While it loads, players see the startup image or the game's name, or the Loading Scene below if you choose one
+						- The frame rate and a graph of it are always in view: hold the left controller's menu button to hide them, press it for a debug menu
 						- Decals, screen-space effects and volumetric fog aren't drawn
 						- It's signed for testing, not for a store
 						""" ) );
 					AndroidGroup.Visible = PublishConfig.Platform == ExportPlatform.Android;
+				}
+
+				{
+					var group = BodyLayout.Add( CreateGroup( "hourglass_top", "Loading" ) );
+					group.Layout.Margin = new Margin( 16, 0, 16, 16 );
+					group.Layout.Spacing = 4;
+
+					LoadingScene = Project.Config.GetMetaOrDefault( "LoadingScene", "" );
+					var sheet = new ControlSheet();
+					sheet.AddProperty( this, x => x.LoadingScene );
+					group.Layout.Add( sheet );
+					group.Layout.Add( new Label( "A small scene to show while the game loads, with a camera and maybe some UI. Leave it empty for the startup image." ) { WordWrap = true } );
+					LoadingSceneProblem = group.Layout.Add( new Label( "This is the scene the game starts with. Choose a smaller one, or it takes as long to load." ) { WordWrap = true, Color = Theme.Yellow } );
+					CheckLoadingScene();
 				}
 
 				{
@@ -315,6 +354,7 @@ partial class StandaloneWizard
 				AndroidGroup.Visible = PublishConfig.Platform == ExportPlatform.Android;
 
 			ProjectCookie.Set( PlatformCookie, PublishConfig.Platform );
+			CheckLoadingScene();
 
 			GetPackage();
 		}

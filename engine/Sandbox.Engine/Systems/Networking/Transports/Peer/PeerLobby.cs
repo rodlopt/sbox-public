@@ -185,6 +185,9 @@ internal sealed class PeerLobbies( PeerSocket socket )
 		{
 			var lobby = new PeerLobby( this, PeerProtocol.NewLobbyId(), new( 1, socket.Identity.Id, Math.Clamp( maxMembers, 1, 250 ), [Self()], new Dictionary<string, string>( data, StringComparer.OrdinalIgnoreCase ) ) );
 			lobbies.Add( lobby );
+
+			// Those who look for one hear of it at once
+			nextTry = 0;
 			return lobby;
 		}
 	}
@@ -226,7 +229,10 @@ internal sealed class PeerLobbies( PeerSocket socket )
 
 		var gone = PeerProtocol.Write( PeerDatagram.Withdraw );
 		gone.Write( lobby.Id );
-		socket.SendToServer( gone.Done() );
+		var datagram = gone.Done();
+		socket.SendToServer( datagram );
+		socket.SendToAll( datagram );
+		socket.Meeting?.Tell( datagram );
 	}
 
 	public void OnEnded( PeerSession session )
@@ -255,6 +261,7 @@ internal sealed class PeerLobbies( PeerSocket socket )
 
 			if ( !lobby.IsOwner ) continue;
 			Announce( lobby );
+			if ( lobby.State.Data.Count > 0 && InfoOf( lobby ) is { IsListed: true } info ) socket.SendToAll( WriteInfo( 0, info ) );
 			if ( lobby.State.Members.Count < lobby.State.MaxMembers ) socket.Meeting?.Want( 15_000_000 );
 		}
 	}
@@ -395,12 +402,59 @@ internal sealed class PeerLobbies( PeerSocket socket )
 	}
 
 	/// <summary>
-	/// Ask a player about their lobbies, for whoever searches now. Without a search it only lets them through our router.
+	/// Ask a player about their lobbies, for whoever searches now, and tell them about ours. Without either it only lets them
+	/// through our router.
 	/// </summary>
 	public void Ask( IPEndPoint address )
 	{
 		var search = searches.LastOrDefault();
-		socket.Send( search is null ? PeerProtocol.Write( PeerDatagram.Knock ).Done() : WriteFind( search, search.Lobby, search.Game ), address );
+		if ( search is not null ) socket.Send( WriteFind( search, search.Lobby, search.Game ), address );
+
+		var told = false;
+		foreach ( var lobby in lobbies )
+		{
+			if ( !lobby.IsOwner || InfoOf( lobby ) is not { IsListed: true } info ) continue;
+			socket.Send( WriteInfo( 0, info, PeerProtocol.QuestionSize ), address );
+			told = true;
+		}
+
+		if ( search is null && !told ) socket.Send( PeerProtocol.Write( PeerDatagram.Knock ).Done( PeerProtocol.QuestionSize ), address );
+	}
+
+	/// <summary>
+	/// What owners said about their lobbies without being asked, and when. They say it every few seconds.
+	/// </summary>
+	readonly Dictionary<ulong, (PeerLobbyInfo Info, long Time)> told = new();
+	const long ToldFor = 13_000_000;
+	const int MaxTold = 200;
+
+	void OnTold( PeerLobbyInfo info, IPEndPoint from )
+	{
+		foreach ( var old in told.Where( x => socket.Now - x.Value.Time > ToldFor ).Select( x => x.Key ).ToArray() ) told.Remove( old );
+		var known = told.GetValueOrDefault( info.Id ).Info;
+		if ( known is null && told.Count >= MaxTold || info.Owner == socket.Identity.Id ) return;
+
+		info.Addresses.Add( from );
+		if ( known?.Owner == info.Owner ) info.Addresses.AddRange( known.Addresses.Where( x => !x.Equals( from ) ).Take( PeerProtocol.MaxAddresses - 1 ) );
+		told[info.Id] = (info, socket.Now);
+	}
+
+	/// <summary>
+	/// The owner at this address closed a lobby or isn't its owner any more.
+	/// </summary>
+	public void OnWithdrawn( ulong lobby, IPEndPoint from )
+	{
+		if ( told.TryGetValue( lobby, out var known ) && known.Info.Addresses[0].Equals( from ) ) told.Remove( lobby );
+	}
+
+	void AddTold( Search search )
+	{
+		foreach ( var (id, (info, time)) in told )
+		{
+			if ( socket.Now - time > ToldFor ) continue;
+			if ( search.Lobby != 0 ? id == search.Lobby : string.IsNullOrEmpty( search.Game ) || search.Game == info.Data.GetValueOrDefault( "game" ) )
+				search.Found.TryAdd( id, info );
+		}
 	}
 
 	/// <summary>
@@ -419,6 +473,7 @@ internal sealed class PeerLobbies( PeerSocket socket )
 				lock ( socket.Sync )
 				{
 					socket.Meeting?.Want( 30_000_000 );
+					AddTold( search );
 					if ( waited >= wait && (search.Found.Count > 0 || socket.Meeting?.MayFindMore != true) ) break;
 
 					// Any of them can get lost
@@ -447,12 +502,12 @@ internal sealed class PeerLobbies( PeerSocket socket )
 
 	static PeerLobbyInfo InfoOf( PeerLobby lobby ) => new( lobby.Id, lobby.State.Owner, lobby.State.Members.Count, lobby.State.MaxMembers, new( lobby.State.Data, StringComparer.OrdinalIgnoreCase ) );
 
-	static byte[] WriteInfo( ulong nonce, PeerLobbyInfo info )
+	static byte[] WriteInfo( ulong nonce, PeerLobbyInfo info, int atLeast = 0 )
 	{
 		var writer = PeerProtocol.Write( PeerDatagram.Lobby );
 		writer.Write( nonce );
 		info.Write( writer );
-		return writer.Done();
+		return writer.Done( atLeast );
 	}
 
 	public void OnFind( BinaryReader question, int size, IPEndPoint from )
@@ -473,6 +528,12 @@ internal sealed class PeerLobbies( PeerSocket socket )
 	public void OnInfo( BinaryReader answer, IPEndPoint from, bool isServer )
 	{
 		var nonce = answer.ReadUInt64();
+		if ( nonce == 0 && !isServer )
+		{
+			OnTold( PeerLobbyInfo.Read( answer ), from );
+			return;
+		}
+
 		var search = searches.FirstOrDefault( x => x.Nonce == nonce );
 		if ( search is null || search.Found.Count > 2000 ) return;
 		var info = PeerLobbyInfo.Read( answer );
@@ -497,6 +558,7 @@ internal sealed class PeerLobbies( PeerSocket socket )
 	public void Announce( PeerLobby lobby )
 	{
 		if ( socket.Entered ) socket.SendToServer( WriteInfo( 0, InfoOf( lobby ) ) );
+		socket.Meeting?.AskAgain();
 	}
 
 	bool wasEntered;

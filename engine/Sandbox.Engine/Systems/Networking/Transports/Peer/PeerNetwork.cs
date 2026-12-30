@@ -14,6 +14,7 @@ internal static class PeerNetwork
 	public static bool Enabled { get; private set; }
 
 	static string server, nodes;
+	static int lastFound = -1;
 	static bool online;
 	static PeerIdentity identity;
 	static PeerSocket socket;
@@ -84,6 +85,12 @@ internal static class PeerNetwork
 			lobby.Map ??= "";
 			lobby.Game ??= "";
 			lobbies.Add( lobby );
+		}
+
+		if ( lobbies.Count != lastFound )
+		{
+			lastFound = lobbies.Count;
+			Log.Info( $"Found {lobbies.Count} lobbies, {Socket.PlayersThere} other players are there" );
 		}
 
 		return lobbies;

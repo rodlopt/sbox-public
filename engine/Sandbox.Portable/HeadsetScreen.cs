@@ -63,7 +63,10 @@ internal sealed class HeadsetScreen
 		return points;
 	}
 
-	Rotation Follow( Rotation head )
+	/// <summary>
+	/// Where something in front of a head that turns like this is by now.
+	/// </summary>
+	public Rotation Follow( Rotation head )
 	{
 		// Never tilted
 		var wanted = new Angles( head.Pitch().Clamp( -50, 50 ), head.Yaw(), 0 );

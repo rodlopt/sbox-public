@@ -1108,6 +1108,17 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		return true;
 	}
 
+	/// <summary>
+	/// The view a command list's reflection (<c>DrawReflection</c>) takes the sun's shadows from: the one being drawn, or the
+	/// one that takes its own from. Null for none, as on headsets, which can't spare another view's shadows.
+	/// </summary>
+	static Borealis.RenderView ReflectedFor( SceneCamera camera, in ViewSetup setup, CameraState parent )
+	{
+		if ( !setup.Reflection || MobileRendering.Enabled || parent is null ) return null;
+		if ( !parent.Camera.TryGetTarget( out var drawn ) || drawn.World != camera.World ) return null;
+		return parent.View.CascadesFor ?? parent.View;
+	}
+
 	bool RenderCapture( SceneCamera camera, in ViewSetup setup, Texture target, Texture depth, out CaptureOutput output, object destination = null )
 	{
 		output = default;
@@ -1118,7 +1129,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		try
 		{
 			using ( Borealis.Zones.ChildView.Start() )
-				return RenderOnGpu( camera, setup, target, depth, parent?.View.ToneMapScalar ?? 1.0f, out output, parent is not null, destination );
+				return RenderOnGpu( camera, setup, target, depth, parent?.View.ToneMapScalar ?? 1.0f, out output, parent is not null, destination, ReflectedFor( camera, setup, parent ) );
 		}
 		finally
 		{

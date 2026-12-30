@@ -50,6 +50,11 @@ internal sealed partial class MeshRenderFeature
 		public int Morph;
 
 		public readonly bool Morphed => Morph >= 0;
+
+		/// <summary>
+		/// The object's transform, which bones without a pose follow.
+		/// </summary>
+		public Matrix3x4 Transform;
 	}
 
 	readonly List<SkinJob> skinJobs = new();
@@ -111,7 +116,8 @@ internal sealed partial class MeshRenderFeature
 				continue;
 			}
 
-			var cacheOffset = computed ? GpuContext.AllocateVertexCache( skin.VertexCount ) : -1;
+			var shared = computed ? SkinnedAlready( obj, m, objectMatrix ) : -1;
+			var cacheOffset = shared >= 0 ? shared : computed ? GpuContext.AllocateVertexCache( skin.VertexCount ) : -1;
 			if ( computed && cacheOffset < 0 )
 			{
 				obj.SkinSlots[m] = NoCacheRoom;
@@ -123,7 +129,7 @@ internal sealed partial class MeshRenderFeature
 			if ( skin.BoneCount == 0 )
 			{
 				var rigid = obj.SkinSlots[m] = transforms.AddMorphable( objectToWorld, tint );
-				if ( computed ) AddSkinJob( obj, m, rigid, cacheOffset, transforms );
+				if ( computed ) AddSkinJob( obj, m, rigid, cacheOffset, transforms, objectMatrix );
 				continue;
 			}
 
@@ -139,16 +145,51 @@ internal sealed partial class MeshRenderFeature
 
 			var slot = transforms.AddSkinned( obj, m, tint, skin.BlendWeightCount, skinScratch.AsSpan( 0, skin.BoneCount ) );
 			obj.SkinSlots[m] = slot;
-			if ( computed ) AddSkinJob( obj, m, slot, cacheOffset, transforms );
+			if ( shared >= 0 ) transforms.SetVertexCacheOffset( slot, shared );
+			else if ( computed ) AddSkinJob( obj, m, slot, cacheOffset, transforms, objectMatrix );
 		}
 
 		return drawn;
 	}
 
-	void AddSkinJob( MeshObject obj, int modelMesh, int slot, int cacheOffset, TransformBuffer transforms )
+	/// <summary>
+	/// Where an earlier render of this frame skinned the mesh in the same pose, or -1.
+	/// </summary>
+	static int SkinnedAlready( MeshObject obj, int modelMesh, in Matrix3x4 transform )
+	{
+		if ( !SharesSkinning( obj, modelMesh ) || modelMesh >= obj.Skinned.Length ) return -1;
+
+		ref readonly var skinned = ref obj.Skinned[modelMesh];
+		var frame = RenderHost.Current.Device.SharedSkinningFrame;
+		return frame >= 0 && skinned.Frame == frame && skinned.Mesh == obj.Mesh && skinned.Pose == obj.PoseVersion && MeshObject.SameMatrix( skinned.Transform, transform ) ? skinned.VertexCacheOffset : -1;
+	}
+
+	/// <summary>
+	/// Morphs are placed anew by every render, so only bones alone are shared.
+	/// </summary>
+	static bool SharesSkinning( MeshObject obj, int modelMesh ) => !obj.IsDeformed && obj.Mesh.SkinFor( modelMesh ) is { BoneCount: > 0 } skin && !(skin.Morphs && obj.MorphSource is not null);
+
+	/// <summary>
+	/// Remember where a mesh was skinned, for this frame's later renders.
+	/// </summary>
+	static void KeepSkinned( in SkinJob job, long frame )
+	{
+		var obj = job.Object;
+		if ( !SharesSkinning( obj, job.ModelMesh ) ) return;
+		if ( obj.Skinned.Length != obj.Mesh.ModelMeshCount )
+		{
+			var kept = new MeshObject.SkinnedMesh[obj.Mesh.ModelMeshCount];
+			kept.AsSpan().Fill( new MeshObject.SkinnedMesh { Frame = -1 } );
+			obj.Skinned = kept;
+		}
+
+		obj.Skinned[job.ModelMesh] = new MeshObject.SkinnedMesh { Frame = frame, Mesh = obj.Mesh, Pose = obj.PoseVersion, VertexCacheOffset = job.VertexCacheOffset, Transform = job.Transform };
+	}
+
+	void AddSkinJob( MeshObject obj, int modelMesh, int slot, int cacheOffset, TransformBuffer transforms, in Matrix3x4 transform )
 	{
 		transforms.SetVertexCacheOffset( slot, cacheOffset );
-		skinJobs.Add( new SkinJob( obj, modelMesh, slot, cacheOffset ) { Morph = -1 } );
+		skinJobs.Add( new SkinJob( obj, modelMesh, slot, cacheOffset ) { Morph = -1, Transform = transform } );
 	}
 
 	/// <summary>
@@ -398,6 +439,8 @@ internal sealed partial class MeshRenderFeature
 		var volumeBuffer = skinningVolumes;
 		var anchorBuffer = skinningAnchors;
 
+		var sharedFrame = RenderHost.Current.Device.SharedSkinningFrame;
+
 		context.BarrierVertexCacheToWrite();
 		for ( int first = 0; first < jobs.Length; )
 		{
@@ -419,8 +462,10 @@ internal sealed partial class MeshRenderFeature
 				count++;
 			}
 
-			context.DispatchSkinning( skinningShader, mesh, modelMesh, frameTransforms.Current, batchSlots.AsSpan( 0, count ), batchOffsets.AsSpan( 0, count ), mesh.SkinFor( modelMesh ).BlendWeightCount,
+			var skinned = context.DispatchSkinning( skinningShader, mesh, modelMesh, frameTransforms.Current, batchSlots.AsSpan( 0, count ), batchOffsets.AsSpan( 0, count ), mesh.SkinFor( modelMesh ).BlendWeightCount,
 				deformed ? volumeBuffer : null, batchVolumeOffsets.AsSpan( 0, count ), batchVolumeCounts.AsSpan( 0, count ), anchorBuffer, batchAnchorOffsets.AsSpan( 0, count ), morphed );
+			if ( skinned && sharedFrame >= 0 )
+				foreach ( ref readonly var job in jobs.Slice( first, count ) ) KeepSkinned( job, sharedFrame );
 			first += count;
 		}
 		context.BarrierVertexCacheToRead();

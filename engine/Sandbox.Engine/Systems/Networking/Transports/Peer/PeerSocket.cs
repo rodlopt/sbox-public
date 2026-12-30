@@ -176,7 +176,7 @@ internal sealed class PeerSocket : IDisposable
 		}
 
 		if ( !PeerProtocol.HasHeader( datagram ) ) return;
-		if ( !from.Relayed ) Meeting?.OnHeard( from.Address );
+		if ( !from.Relayed ) Meeting?.OnHeard( from.Address, datagram.Length );
 
 		try
 		{
@@ -190,6 +190,9 @@ internal sealed class PeerSocket : IDisposable
 					break;
 				case PeerDatagram.Lobby when !from.Relayed:
 					Lobbies.OnInfo( PeerProtocol.Read( datagram ), from.Address, IsServer( from ) );
+					break;
+				case PeerDatagram.Withdraw when !from.Relayed:
+					Lobbies.OnWithdrawn( PeerProtocol.Read( datagram ).ReadUInt64(), from.Address );
 					break;
 				default:
 					if ( IsServer( from ) ) OnServer( (PeerDatagram)datagram[0], datagram );
@@ -270,6 +273,17 @@ internal sealed class PeerSocket : IDisposable
 		return session;
 	}
 
+	/// <summary>
+	/// How many players answered in the last while, in a lobby or not.
+	/// </summary>
+	public int PlayersThere
+	{
+		get
+		{
+			lock ( Sync ) return Meeting?.There ?? 0;
+		}
+	}
+
 	public PeerSession Find( ulong player ) => sessions.GetValueOrDefault( player );
 
 	public void OnConnected( PeerSession session )
@@ -330,7 +344,7 @@ internal sealed class PeerSocket : IDisposable
 	{
 		if ( Blocked && !to.Equals( server ) ) return;
 		if ( Behind is not null ) Behind[to] = Now;
-		if ( Simulated is not (0, 0) )
+		if ( Simulated != (0, 0) )
 		{
 			if ( Random.Shared.Next( 100 ) < Simulated.Loss ) return;
 			if ( Simulated.Delay > 0 )

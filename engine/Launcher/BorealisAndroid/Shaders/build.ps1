@@ -33,12 +33,13 @@ try {
 	if ($LASTEXITCODE -ne 0) { throw "mobile-shaders.patch doesn't apply: the shaders it changes have changed" }
 }
 finally { Pop-Location }
+Copy-Item "$PSScriptRoot/*.shader" "$stage/core/shaders/ui"
 
 $built = "$game/.source2/mobile/built.txt"
 if (Test-Path $built) { Remove-Item $built }
 Push-Location $stage
 try {
-	foreach ($shader in 'standard', 'skin', 'citizen_eye', 'skinning_cs', 'sprite_ps', 'ui_cssbox_batched', 'ui_text', 'line', 'blendable', 'glass', 'sky', 'terrain', 'terrain_surface', 'cs_terrain_normal') {
+	foreach ($shader in 'standard', 'skin', 'citizen_eye', 'skinning_cs', 'sprite_ps', 'ui_cssbox_batched', 'ui_text', 'ui_text_batch', 'line', 'blendable', 'glass', 'sky', 'terrain', 'terrain_surface', 'cs_terrain_normal') {
 		& "$stage/bin/managed/ShaderCompiler.exe" -slang -rebuild -only $shader
 		if ($LASTEXITCODE -ne 0) { throw "$shader didn't compile" }
 	}

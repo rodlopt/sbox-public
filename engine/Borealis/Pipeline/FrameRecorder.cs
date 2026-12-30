@@ -581,7 +581,7 @@ internal sealed partial class FrameRecorder : IDisposable
 			WorkTo = workCount,
 			Reads = layer.Reads( frame ),
 			Writes = layer.Writes,
-			OffMainThread = layer.RecordsOffMainThreadIn( frame ),
+			OffMainThread = !WholePasses && layer.RecordsOffMainThreadIn( frame ),
 		};
 	}
 

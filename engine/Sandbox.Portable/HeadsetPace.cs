@@ -2,7 +2,7 @@ namespace Sandbox;
 
 /// <summary>
 /// Picks how fast the headset's display runs and how big the eyes are drawn, by what the last few seconds took: a steady rate
-/// first, then a faster one, then a sharper picture. How long the GPU takes says too much rather than too little, since a
+/// first, then a sharp picture, then a faster rate, then more pixels than the headset asks for. How long the GPU takes says too much rather than too little, since a
 /// headset slows it down when it has time left, so only missed frames make it draw less.
 /// </summary>
 internal sealed class HeadsetPace
@@ -13,19 +13,20 @@ internal sealed class HeadsetPace
 	public readonly record struct Measured( int Frames, int Missed, double Gpu, double Cpu );
 
 	/// <summary>
-	/// How big to draw the eyes, of the headset's own size.
+	/// How big to draw the eyes, of the size the headset asks for.
 	/// </summary>
-	static readonly float[] Scales = [1, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.42f];
+	static readonly float[] Scales = [MobileRendering.LargestEyeScale, 1.2f, 1.1f, 1, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.42f];
 
 	/// <summary>
 	/// What it starts at when it doesn't know better: a picture that's too big for a while is worse than one that's too small.
 	/// </summary>
-	const int First = 3;
+	const int First = 6;
 
 	/// <summary>
-	/// The smallest it draws for a faster display. Below it only a rate the display can't go under is worth it.
+	/// The smallest it draws for a display this fast. What's far away is lost first, and a steady 80 Hz with it looks better
+	/// than 120 without. Below it only a rate the display can't go under is worth it.
 	/// </summary>
-	const int SmallestForSpeed = 3;
+	static int SmallestFor( float rate ) => rate <= 81 ? 6 : 4;
 
 	float[] rates;
 	int rate, scale = First, slow, fast, patience = 3;
@@ -46,7 +47,11 @@ internal sealed class HeadsetPace
 		if ( kept?.Split( ' ' ) is not [var lastRate, var lastScale] ) return;
 		if ( !int.TryParse( lastRate, out var hz ) || !int.TryParse( lastScale, out var percent ) ) return;
 		rate = Math.Max( Array.FindIndex( this.rates, x => (int)Math.Round( x ) == hz ), 0 );
-		scale = Math.Max( Array.FindIndex( Scales, x => (int)Math.Round( x * 100 ) == percent ), 0 );
+
+		// What it had to shrink to in one place says nothing about the next start
+		scale = Array.FindIndex( Scales, x => (int)Math.Round( x * 100 ) == percent );
+		if ( scale is < 0 or > First ) scale = First;
+		if ( Rate > 0 && scale > SmallestFor( Rate ) ) rate = 0;
 	}
 
 	/// <summary>
@@ -65,7 +70,7 @@ internal sealed class HeadsetPace
 
 		// A slower display first, when it can't be fast enough without a picture that's too small for that
 		var (oldRate, oldScale, held) = (rate, scale, period);
-		while ( rate > 0 && GpuAt( measured, Math.Max( oldScale, SmallestForSpeed ) ) > held * 0.9 ) held = 1000 / rates[--rate];
+		while ( rate > 0 && GpuAt( measured, Math.Max( oldScale, SmallestFor( rates[rate] ) ) ) > held * 0.9 ) held = 1000 / rates[--rate];
 
 		var gpu = measured.Gpu / (Scales[oldScale] * Scales[oldScale]);
 		while ( scale < least && gpu * Scales[scale] * Scales[scale] > held * 0.9 ) scale++;
@@ -101,7 +106,8 @@ internal sealed class HeadsetPace
 			return null;
 		}
 
-		return ++fast < patience ? null : Faster( measured, period );
+		// A picture this small is for a moment, however often it had to be
+		return ++fast < (scale > First ? Math.Min( patience, 4 ) : patience) ? null : Faster( measured, period );
 	}
 
 	string Slower( in Measured measured, double period )
@@ -110,9 +116,9 @@ internal sealed class HeadsetPace
 		var (oldRate, oldScale) = (rate, scale);
 
 		// A smaller picture only helps the GPU. As much smaller as it takes, when it's far off
-		if ( gpu && (scale < SmallestForSpeed || rate == 0) )
+		if ( gpu && (rate == 0 || scale < SmallestFor( rates[rate] )) )
 		{
-			var least = rate == 0 ? Scales.Length - 1 : SmallestForSpeed;
+			var least = rate == 0 ? Scales.Length - 1 : SmallestFor( rates[rate] );
 			do scale = Math.Min( scale + 1, least );
 			while ( scale < least && measured.Gpu * Scales[scale] * Scales[scale] / (Scales[oldScale] * Scales[oldScale]) > period * 0.9 );
 		}
@@ -142,14 +148,22 @@ internal sealed class HeadsetPace
 			var faster = 1000 / rates[rate + 1];
 			if ( measured.Cpu < faster * 0.7 )
 			{
-				for ( int i = Math.Min( scale, SmallestForSpeed ); i <= SmallestForSpeed; i++ )
+				var smallest = SmallestFor( rates[rate + 1] );
+				for ( int i = Math.Min( scale, smallest ); i <= smallest; i++ )
 				{
 					if ( GpuAt( measured, i ) < faster * 0.75 ) return (rate + 1, i);
 				}
 			}
 		}
 
-		return scale > 0 && GpuAt( measured, scale - 1 ) < period * 0.7 ? (rate, scale - 1) : null;
+		// Back up in one go
+		for ( int i = First; i < scale - 1; i++ )
+		{
+			if ( GpuAt( measured, i ) < period * 0.75 ) return (rate, i);
+		}
+
+		// The GPU isn't at its fastest while it has time left, so it can do more than this says. If not, it goes back
+		return scale > 0 && GpuAt( measured, scale - 1 ) < period * 0.85 ? (rate, scale - 1) : null;
 	}
 
 	double GpuAt( in Measured measured, int other ) => measured.Gpu * Scales[other] * Scales[other] / (Scale * Scale);

@@ -889,7 +889,7 @@ index 8064954..3189371 100644
  
  /// An instance's tint (rgb from its packed colour, alpha from its alpha) and animated vertex cache placement.
 diff --git a/sbox/lighting.slangh b/sbox/lighting.slangh
-index 0701b58..2c539b4 100644
+index 0701b58..6d29bd4 100644
 --- a/sbox/lighting.slangh
 +++ b/sbox/lighting.slangh
 @@ -3,6 +3,7 @@
@@ -951,7 +951,7 @@ index 0701b58..2c539b4 100644
  /// Extra directional lights follow the binned lights and have full visibility when their shadow map index is invalid.
  /// Baked surfaces receive their indexed lights through the baked loop.
  void ComputeExtraSuns( const FinalCombinerInput_t f, float3 vReceiverNormalWs, bool bBaked, inout float3 vDiffuse, inout float3 vSpecular, inout float3 vTransmissive )
-@@ -516,6 +527,227 @@ void ComputeExtraSuns( const FinalCombinerInput_t f, float3 vReceiverNormalWs, b
+@@ -516,6 +527,237 @@ void ComputeExtraSuns( const FinalCombinerInput_t f, float3 vReceiverNormalWs, b
  	}
  }
  
@@ -1038,7 +1038,8 @@ index 0701b58..2c539b4 100644
 +#if BOREALIS_MOBILE && !S_ANISOTROPIC_GLOSS && !S_SUBSURFACE_SCATTERING && !S_TWO_LOBE_SPECULAR && !S_TRANSMISSIVE && !S_RETRO_REFLECTIVE && !defined( SURFACE_LIGHT_HOOK )
 +#define MOBILE_LIGHTING 1
 +
-+/// How much of the sun reaches a position: one tap of the nearest cascade that has it, faded out towards the end of the last.
++/// How much of the sun reaches a position: the nearest cascade that has it, faded out towards the end of the last. That's one
++/// tap of it, or as many as UserShadowFilterQuality takes for softer edges.
 +/// Two cascades at most (MobileRendering), both by constant index so that what doesn't change between pixels is worked out once.
 +float MobileSunShadow( float3 vPositionWithOffsetWs, float3 vNormalWs )
 +{
@@ -1058,12 +1059,21 @@ index 0701b58..2c539b4 100644
 +
 +	const float flFirstTexel = g_DirectionalLightInverseShadowMapSize * rsqrt( dot( g_DirectionalLightWorldToShadowViewMatrices[0][0].xyz, g_DirectionalLightWorldToShadowViewMatrices[0][0].xyz ) );
 +	const float flSecondTexel = g_DirectionalLightInverseShadowMapSize * rsqrt( dot( g_DirectionalLightWorldToShadowViewMatrices[1][0].xyz, g_DirectionalLightWorldToShadowViewMatrices[1][0].xyz ) );
++	const float flOffset = UserShadowFilterQuality > 0 ? min( UserShadowFilterQuality, 3 ) + 2.0 : 1.5;
 +	const float3 vPosition = bFirst
-+		? CascadeShadowPosition( 0, vPositionWithOffsetWs + vNormalWs * ( flFirstTexel * 1.5 ) )
-+		: CascadeShadowPosition( 1, vPositionWithOffsetWs + vNormalWs * ( flSecondTexel * 1.5 ) );
++		? CascadeShadowPosition( 0, vPositionWithOffsetWs + vNormalWs * ( flFirstTexel * flOffset ) )
++		: CascadeShadowPosition( 1, vPositionWithOffsetWs + vNormalWs * ( flSecondTexel * flOffset ) );
 +	const float flBias = bFirst ? g_DirectionalLightShadowBias.x : g_DirectionalLightShadowBias.y;
 +	const uint nMap = bFirst ? g_DirectionalLightShadowMapTextureIndex.x : g_DirectionalLightShadowMapTextureIndex.y;
-+	const float flLit = Bindless::GetTexture2D( nMap ).SampleCmpLevelZero( ShadowDepthPCFSampler, vPosition.xy, saturate( vPosition.z + flBias ) );
++
++	ShadowPCFInput i;
++	i.ShadowMap = Bindless::GetTexture2D( nMap );
++	i.ShadowPos = vPosition;
++	i.InvShadowMapRes = g_DirectionalLightInverseShadowMapSize;
++	i.Bias = flBias;
++	i.Hardness = bFirst ? g_DirectionalLightCascadeHardness.x : g_DirectionalLightCascadeHardness.y;
++	i.ScreenPos = 0.0;
++	const float flLit = SampleShadowPCF( i );
 +	return lerp( flLit, 1.0, saturate( flShare * 5.0 - 4.0 ) );
 +}
 +
@@ -1179,7 +1189,7 @@ index 0701b58..2c539b4 100644
  /// Pass the same cluster index to direct and indirect lighting. Transmission starts at vTransmissiveStart so emissive can
  /// share its accumulator across the loops.
  void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t f, uint nClusterIndex, float3 vTransmissiveStart )
-@@ -527,22 +759,47 @@ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t
+@@ -527,22 +769,47 @@ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t
  	const bool bBaked = LightmappedLight::UsesLightmaps() || ProbeLight::UsesProbes();
  	const float3 vReceiverNormalWs = ShadowReceiverNormal( f );
  
@@ -1228,7 +1238,7 @@ index 0701b58..2c539b4 100644
  	ClusterRange lights = Cluster::Query( ClusterItemType_Light, nClusterIndex );
  
  	// Skip the cluster loop when every lane in the wave has an empty light list.
-@@ -554,6 +811,7 @@ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t
+@@ -554,6 +821,7 @@ void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t
  
  	ClusterForEach( lights )
  		ComputeDirectLightingForLight( f, vReceiverNormalWs, DynamicLightConstantByIndex( lights.Item ), o.vDiffuse, o.vSpecular, o.vTransmissive, false, nFeatures != 0 );
@@ -1236,7 +1246,7 @@ index 0701b58..2c539b4 100644
  }
  
  void ComputeDirectLighting( inout LightingTerms_t o, const FinalCombinerInput_t f )
-@@ -592,6 +850,8 @@ void CalcBakedLightingForLight( const FinalCombinerInput_t f, float3 vReceiverNo
+@@ -592,6 +860,8 @@ void CalcBakedLightingForLight( const FinalCombinerInput_t f, float3 vReceiverNo
  /// and 1, strengths stored as square roots) or probe voxel, each light added once.
  void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f )
  {
@@ -1245,7 +1255,7 @@ index 0701b58..2c539b4 100644
  	if ( !LightmappedLight::UsesLightmaps() && !ProbeLight::UsesProbes() )
  		return;
  
-@@ -653,6 +913,7 @@ void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f
+@@ -653,6 +923,7 @@ void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f
  
  		CalcBakedLightingForLight( f, vReceiverNormalWs, nLight, flStrength, o.vDiffuse, o.vSpecular, o.vTransmissive );
  	}
@@ -1253,7 +1263,7 @@ index 0701b58..2c539b4 100644
  }
  
  /// How much to scale a cube map's reflection so its brightness matches the surface's baked diffuse (flTargetLuminance): the
-@@ -776,7 +1037,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
+@@ -776,7 +1047,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
  		// Unbaked: the ambient colour, which the cube maps' diffuse takes over from below by its alpha
  		bHasBakedLighting = false;
  		bNormalizeCubes = false;
@@ -1262,7 +1272,7 @@ index 0701b58..2c539b4 100644
  	}
  
  	// DDGI after the baked paths, which add direct light to the terms above
-@@ -799,6 +1060,11 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
+@@ -799,6 +1070,11 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
  
  	float flCovered = 0;
  
@@ -1274,7 +1284,7 @@ index 0701b58..2c539b4 100644
  	ClusterRange cubes = Cluster::Query( ClusterItemType_EnvMap, nClusterIndex );
  
  	// Specular dropped: the cubes are walked only for an unbaked surface's diffuse
-@@ -891,6 +1157,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
+@@ -891,6 +1167,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
  		if ( blend.Cover( flCovered ) )
  			break;
  	}
@@ -1398,29 +1408,6 @@ index b110f9e..9beae52 100644
  	uint ShadowMapTextureIndex;
  	float InvShadowMapRes;
  	float ShadowHardness;
-diff --git a/sbox/shadows/shadow_filtering.slangh b/sbox/shadows/shadow_filtering.slangh
-index 7d6cee8..c2efea7 100644
---- a/sbox/shadows/shadow_filtering.slangh
-+++ b/sbox/shadows/shadow_filtering.slangh
-@@ -152,15 +152,16 @@ float SampleShadowTent( ShadowPCFInput i, uint nAxisTaps )
- float SampleShadowPCF( ShadowPCFInput i )
- {
-     // Compute effects don't need high quality shadows and can be very performance sensitive, so force low quality PCF for them
--    #ifdef FORCE_BILINEAR_PCF_SHADOWS_ONLY
-+    #if defined( FORCE_BILINEAR_PCF_SHADOWS_ONLY ) || BOREALIS_MOBILE
-         return i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, i.ShadowPos.xy, saturate( i.ShadowPos.z + i.Bias ) );
--    #endif
-+    #else
- 
-     uint filter = UserShadowFilterQuality;
-     if ( filter == 0 )
-         return i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, i.ShadowPos.xy, saturate( i.ShadowPos.z + i.Bias ) );
- 
-     return SampleShadowTent( i, filter == 1 ? 2 : filter == 2 ? 3 : 4 );
-+    #endif
- }
- 
- #endif
 diff --git a/sbox/surface.slang b/sbox/surface.slang
 index 02f4028..47f79fc 100644
 --- a/sbox/surface.slang
@@ -1763,3 +1750,133 @@ index 565cad0..e75bc22 100644
  	float blend = material.GetNormalizedBlend();
  	if ( blend <= 0.0f && !terrain.HeightBlending ) return base;
  
+diff --git a/ui/ui_cssbox_batched.shader b/ui/ui_cssbox_batched.shader
+index 212be90..3f2a26f 100644
+--- a/ui/ui_cssbox_batched.shader
++++ b/ui/ui_cssbox_batched.shader
+@@ -19,6 +19,9 @@ DynamicCombo( D_NO_ZTEST, 0..1, Sys( ALL ) );
+ DynamicCombo( D_PANEL_OPACITY, 0..1, Sys( ALL ) );
+ DynamicCombo( D_POLYGON_POINTS, 0..1, Sys( ALL ) );
+ DynamicCombo( D_PAINTER_SCREENPIXELS, 0..1, Sys( ALL ) );
++
++// PainterBatcher.SimpleOf: 1 is for nothing but plain boxes and letters, 2 for ones that may be clipped too
++DynamicCombo( D_SIMPLE_BOX, 0..2, Sys( ALL ) );
+ float g_flUIPanelOpacity < Attribute( "UIPanelOpacity" ); Default( 1 ); >;
+ 
+ #define BoxInstanceData TextInstanceData
+@@ -892,6 +895,110 @@ float4 RenderInstance( PixelInput i, out float flCoverage )
+ 	return col;
+ }
+ 
++#if D_SIMPLE_BOX
++
++// Letters as they are, without outlines and blur, and a footprint of a pixel or two instead of up to sixteen parts of it
++float SimpleTextCoverage( TextInstanceData text, float2 p, float ps )
++{
++	if ( text.Mode == 0 ) return 1.0;
++	if ( text.Mode == 5 )
++	{
++		float4 line = text.BackgroundRect;
++		return TextBoxCoverage( line.x, line.y, p.x, ps ) * TextBoxCoverage( line.z, line.w, p.y, ps );
++	}
++
++	GpuFontGlyph glyph = GlyphTable[text.Flags];
++	float size = text.BackgroundRect.z;
++	float2 em = ( p - text.BackgroundRect.xy ) / size;
++	if ( any( abs( em - ( glyph.Bounds.xy + glyph.Bounds.zw ) * 0.5 ) > ( glyph.Bounds.zw - glyph.Bounds.xy ) * 0.5 + 0.51 * ps / size ) ) return 0.0;
++	return GpuFontCoverage( glyph, em, size / ps );
++}
++
++[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
++{
++	BoxInstanceData inst = BoxInstances[i.iInstanceID];
++	float2 boxSize = inst.Rect.zw;
++	float ps = max( 0.5 * ( length( ddx( i.vTexCoord.xy ) * boxSize ) + length( ddy( i.vTexCoord.xy ) * boxSize ) ), 0.0001 );
++	float4 col = i.vColor;
++	float edge, mask = 1.0;
++
++	if ( inst.Flags & ( 1u << 14 ) )
++	{
++		TextInstanceData text = PainterTextInstances[inst.TextureIndex];
++		edge = SimpleTextCoverage( text, text.Rect.xy + i.vTexCoord.xy * text.Rect.zw, ps );
++	}
++	else
++	{
++		float2 pos = ( i.vTexCoord.xy - 0.5 ) * boxSize;
++		edge = saturate( 0.5 - RoundedRectSdf( pos, boxSize * 0.5, inst.BorderRadius, inst.BorderRadiusV ) / ps );
++
++		if ( inst.TextureIndex > 0 )
++		{
++			float4 tint = inst.BackgroundTint;
++			#if D_PANEL_OPACITY
++				tint.a *= g_flUIPanelOpacity;
++			#endif
++			tint = float4( UIDecodeColor( tint.rgb ), saturate( tint.a ) );
++			float2 uv = RotateTexCoord( ( saturate( i.vTexCoord.xy ) * boxSize - inst.BackgroundRect.xy ) / inst.BackgroundRect.zw, inst.BackgroundAngle );
++			float4 image = Bindless::GetTexture2D( inst.TextureIndex ).SampleBias( Bindless::GetSamplerNonUniform( inst.SamplerIndex ), uv, -1.5 );
++
++			int repeat = inst.GetBackgroundRepeat();
++			if ( repeat != 0 && repeat != 4 )
++			{
++				if ( repeat != 1 && ( uv.x < 0 || uv.x > 1 ) ) image = 0;
++				if ( repeat != 2 && ( uv.y < 0 || uv.y > 1 ) ) image = 0;
++			}
++
++			#if ( D_BLENDMODE == 3 )
++				image = UIPremultipliedTexel( image );
++				image.rgb *= tint.rgb;
++				image *= tint.a;
++			#else
++				image.rgb = UIDecodeColor( image.rgb );
++				image *= tint;
++			#endif
++
++			float over = image.a + col.a * ( 1 - image.a );
++			col.rgb = lerp( col.rgb, image.rgb, over > 0 ? image.a / over : 0 );
++			col.a = over;
++			mask = saturate( image.a );
++		}
++
++		float4 width = inst.BorderSize;
++		if ( any( width != 0 ) )
++		{
++			float2 at = i.vTexCoord.xy * boxSize;
++			float4 depth = float4( at, boxSize - at ) / max( width, 0.0001 ) + ( width > 0.0001 ? 0.0 : 1e9 );
++			float4 border = inst.BorderColorL;
++			float nearest = depth.x;
++			if ( depth.y < nearest ) { border = inst.BorderColorT; nearest = depth.y; }
++			if ( depth.z < nearest ) { border = inst.BorderColorR; nearest = depth.z; }
++			if ( depth.w < nearest ) border = inst.BorderColorB;
++			#if D_PANEL_OPACITY
++				border.a *= g_flUIPanelOpacity;
++			#endif
++			border.rgb = UIDecodeColor( border.rgb );
++			border.a = saturate( border.a ) * ( 1.0 - saturate( 0.5 - InsetBoxSdf( pos, boxSize, inst.BorderRadius, inst.BorderRadiusV, width ) / ps ) );
++			col = AlphaBlend( border, col );
++			mask = max( mask, border.a );
++		}
++	}
++
++	#if D_SIMPLE_BOX == 2
++		float clipped = inst.ScissorIndex >= 0 ? ScissorCoverage( inst.ScissorIndex, i.vPositionPanelSpace.xy / i.vPositionPanelSpace.w ) : 1.0;
++	#else
++		float clipped = 1.0;
++	#endif
++	#if ( D_BLENDMODE == 3 )
++		return col * ( edge * clipped );
++	#else
++		col.a *= edge * clipped;
++		return UISoftenHdrEdges( col, edge * mask * clipped );
++	#endif
++}
++
++#else
++
+ [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
+ {
+ 	BoxInstanceData inst = BoxInstances[i.iInstanceID];
+@@ -930,3 +1037,4 @@ float4 RenderInstance( PixelInput i, out float flCoverage )
+ 	return col;
+ }
+ 
++#endif

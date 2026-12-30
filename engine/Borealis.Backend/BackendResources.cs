@@ -24,8 +24,20 @@ internal sealed class BackendTexture : GpuTexture
 	/// <summary>The last scope to draw to it cleared it and threw it away (<see cref="BackendDevice.DiscardsDepth"/>).</summary>
 	internal bool DepthDiscarded;
 
-	/// <summary>Something loaded or read it after the scope that cleared it, so it's stored from then on.</summary>
-	internal bool DepthNeeded;
+	// Scopes in a row that cleared it with nothing loading or reading it afterwards, and how often one was thrown away that
+	// something did load
+	int unread, missed;
+
+	/// <summary>A scope clears it: whether what it draws can be thrown away once it ends, going by the scopes before.</summary>
+	internal bool ClearedUnread() => ++unread > 8 << Math.Min( missed, 12 );
+
+	/// <summary>Something loads or reads what a scope drew into it, so the next ones store it.</summary>
+	internal void ReadBack()
+	{
+		if ( DepthDiscarded || ColorDiscarded ) missed++;
+		DepthDiscarded = ColorDiscarded = false;
+		unread = 0;
+	}
 
 	/// <summary>Where scopes that clear this multisampled colour resolve it as they end (<see cref="BackendDevice.ResolveWhileDrawing"/>).</summary>
 	internal BackendTexture ResolveTo;

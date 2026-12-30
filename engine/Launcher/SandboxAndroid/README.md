@@ -24,7 +24,7 @@ one, and the grips are its shoulder buttons (`HeadsetGamepad`). So a game needs 
 Its `ScreenPanel`s float in front of the player (`HeadsetScreen`); when something on them wants the mouse, the right controller points
 at it, its trigger clicks and its stick scrolls.
 
-Assets go with it that the project publishes, that its code names in a string, or that those use. Its own shaders are compiled again
+Assets go with it that the project publishes, that its code names in a string (or starts to, as in `$"materials/{color}.vmat"`), or that those use. Its own shaders are compiled again
 against the lighter engine shaders. One from the cloud that came without its source can't be, and the export says so.
 
 ## Build the test scenes
@@ -46,6 +46,7 @@ against the lighter engine shaders. One from the cloud that came without its sou
 | `Packer` | Finds the files a game uses, makes simpler versions of its meshes, and writes what the app and Android need to know of it |
 | `Content.txt` | Files the engine always needs |
 | `Game` | The test scenes, their code, and content they don't want: `flatgrass` is the map with a tour of it, `quest` a small one |
+| `environment.txt` | How soon the runtime optimizes what `precompile.ps1` made |
 | `precompile.ps1` | Compiles the engine and the game for the headset's processor ahead of time, as part of the apk |
 | `native` | Libraries only this app needs. The rest are in `../BorealisAndroid/native` |
 
@@ -59,6 +60,16 @@ against the lighter engine shaders. One from the cloud that came without its sou
 
 `libsboxaudio.so` is `Sandbox.Portable/native/audio.c` with Opus 1.6.1, minimp3 and stb_vorbis in it, and `libphonon.so` is Steam
 Audio 4.8.1 without its symbols (`LICENSE-audio.txt`). `Sandbox.Portable/native/build-audio.sh` makes both.
+
+## While it loads
+
+The headset itself shows `vr_splash.png` from when the app is opened until it draws: the export's startup image, or the game's name.
+Then `LoadingView` shows the project's Loading Scene (project settings, or the export window), which can read how far it is from
+`LoadingScreen`, or the startup image and the game's name over a bar. It stays until the game's scene is loaded and was drawn
+behind it with all its shaders compiled, for 8 seconds at most, and comes back when the game loads another scene.
+
+A Loading Scene needs a camera and should be small: it loads itself first, without anything to see but the splash. It can't be the
+scene the game starts with, and the log says so when it is.
 
 ## Sound
 
@@ -86,8 +97,10 @@ loud it was and whether it was sent. On a PC `SBOX_MICROPHONE_WAV` names a file 
 
 ## How fast it goes
 
-`HeadsetPace` asks for a faster display (72 to 120 Hz) when there's time left, and draws the eyes smaller when the GPU misses
-frames, or at once when they take much too long. What it ended with is in `pace.txt` for the next start. When the display stays at another rate than it was asked for, it aims for a picture every second frame or so. The
+`HeadsetPace` draws the eyes smaller when the GPU misses frames, or at once when they take much too long, and larger when there's
+time left. It asks for a faster display (72 to 120 Hz) only where that leaves the eyes at 90% of the headset's size or more. When the
+display is as fast as it goes and there's still time, it draws more pixels than the headset asks for, up to 130%
+(`MobileRendering.LargestEyeScale`), as headsets ask for less than their display has. What it ended with is in `pace.txt` for the next start, which is at 70% at the least. When the display stays at another rate than it was asked for, it aims for a picture every second frame or so. The
 log says each time and why. Both eyes share the sun's shadows.
 
 Where the driver has VK_EXT_fragment_density_map for ordinary images, the edges of an eye, which the lenses blur, are drawn with a
@@ -103,11 +116,51 @@ What a material says of its surface is a storage buffer on a PC. Shaders are cha
 
 Pixel shaders are marked with what 16 bits are enough for (`HalfPrecision`), which an Adreno works out twice as fast. Only values
 known to be small are: `MobileRange` in the shaders bounds the ones that come from a buffer.
+What goes into an instruction has to fit too, not only what comes out: a `frac` of 250,000 is small, but the 250,000 becomes infinite in
+16 bits, and the surface black.
+
+The texts of `TextRenderer` are drawn into textures once they stay the same for half a second, and those that follow each other are one
+draw (`TextBatch`, `ui_text_batch.shader`). On a PC each is its own draw, which works out in every pixel which letters it is in.
 
 What a surface costs an Adreno goes by how much code its shader has, more than by how much of it runs: the first flatgrass took a
 Quest 2 180 ms with shaders of 50 to 88 KB. `mobile-shaders.patch` and the switches the renderer sets (`NoFog`,
 `NoClusteredLights`) keep them to 30 to 47 KB. A switch has to be in `BorealisVulkanFrame.ViewSettings` for the ground, lines and text to
 get it.
+
+## The debug menu
+
+The menu button of the left controller opens it above that hand, in every exported game. It shows the frame rate, what the GPU and
+the CPU take, which of them holds the game back and the size of the eyes, and has switches for the resolution, the display's rate,
+MSAA, texture filtering and sharpness, shadows, model detail and more. Point at a row with the right controller and pull the
+trigger, left or right of the value, or use its stick and A. The left hand still plays the game.
+
+The frame rate and a graph of the last 150 frames are always in view, from the start. Green frames were in time and red ones late, the
+white line is what a frame may take, and the blue and yellow lines are what the GPU and the CPU took. Each bar is the worse of two frames. Hold the menu button for half a
+second for the frame rate without the graph, and again for neither. "Always in view" in the menu does the same.
+
+Each change says what it did to the GPU's time. "Measure every setting" tries the lowest value of each in about 45 seconds and shows what it
+saves; stand still meanwhile. It says "can't tell" where the time changed more by itself. All of it is in the log too.
+
+The size of the eyes and the display's rate stay as they are while it's open, or while one of them is chosen there. Nothing is kept for the
+next start, so a bad choice can't lock anyone out. `PortableApp.DebugMenu = false` in `GameActivity` leaves the menu out of a game for
+players. `DebugMenu` is what draws it.
+
+## What keeps it fast
+
+A frame is drawn on the engine's render thread while the main thread already runs the next one, so the CPU's time is the longer of the
+two and not their sum. `borealis.txt` says "drawing X ms beside it". What the scene changes meanwhile is kept apart from the frame being
+drawn (`RenderSync`). `PortableApp.DrawsBeside = false` does one after the other again, to see whether a fault comes from it.
+
+A headset's GPU draws in tiles, and each time a pass is left and taken up again all of them are written out and read back. So an eye is
+one pass with MSAA or without (`BackendDevice.KeepsScopes`), and a character's vertices are worked out once for both eyes and mirrors
+(`GpuDevice.SharedSkinningFrame`). Code that reads the picture while the scene is drawn breaks that up.
+
+Interfaces are drawn with a simpler shader where they are only plain boxes and letters (`PainterBatcher.SeparatesSimple`, `D_SIMPLE_BOX`).
+
+The display goes to 80 Hz from 70% of the headset's size on, and faster than that from 90% on (`HeadsetPace`).
+
+Fur, hair and leaves are layers of cutouts. Without MSAA their depth is drawn before their colour, in the same pass, so that only the
+nearest is lit (`MeshRenderFeature.CutoutsDepthFirst`, "Light fur and leaves once" in the menu).
 
 ## Playing with others
 

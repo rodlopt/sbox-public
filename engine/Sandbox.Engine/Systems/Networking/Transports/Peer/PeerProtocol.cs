@@ -18,7 +18,7 @@ internal enum PeerDatagram : byte
 	Data,
 	/// <summary>To the whole local network or a lobby server: which lobbies are there?</summary>
 	Find,
-	/// <summary>The answer, one for each lobby. An owner tells a lobby server about its own with it too.</summary>
+	/// <summary>The answer, one for each lobby. An owner also tells a lobby server and the players it knows about its own with it.</summary>
 	Lobby,
 	/// <summary>Player to server: I'm here. Sent again and again to stay known.</summary>
 	Enter,
@@ -36,7 +36,7 @@ internal enum PeerDatagram : byte
 	Relay,
 	/// <summary>Server to player: the rest is from this player.</summary>
 	Relayed,
-	/// <summary>Owner to server: the lobby is gone.</summary>
+	/// <summary>Owner to server and the players it knows: the lobby is gone.</summary>
 	Withdraw,
 	/// <summary>Player to player: nothing, but a router lets the other's through after it.</summary>
 	Knock,

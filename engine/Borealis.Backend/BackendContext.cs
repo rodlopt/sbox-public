@@ -185,6 +185,7 @@ internal sealed partial class BackendContext : GpuContext
 			Occlusion = frame.Occlusion;
 		}
 
+		BackendContext waiting = null;
 		borrowed = shared is not null;
 		lender = shared as BackendContext;
 		if ( borrowed )
@@ -192,7 +193,12 @@ internal sealed partial class BackendContext : GpuContext
 			recording = lender.recording ?? throw new InvalidOperationException( "The shared context isn't recording" );
 
 			// A clear the context before left pending (a pass that drew nothing) happens before this one records
-			if ( recording.Active is { } previous && previous != this && previous.recording == recording ) previous.FlushClears();
+			// (or in the scope this one opens)
+			if ( recording.Active is { } previous && previous != this && previous.recording == recording )
+			{
+				if ( device.KeepsScopes ) waiting = previous;
+				else previous.FlushClears();
+			}
 		}
 		else
 		{
@@ -221,6 +227,12 @@ internal sealed partial class BackendContext : GpuContext
 		boundValid = false;
 		bound = default;
 		clearColor = clearDepth = false;
+		if ( waiting is { clearColor: true } or { clearDepth: true } )
+		{
+			(bound, clearColor, clearDepth, clearValue) = (waiting.bound, waiting.clearColor, waiting.clearDepth, waiting.clearValue);
+			waiting.clearColor = waiting.clearDepth = false;
+		}
+
 		resumeFirst = suspendScopes = false;
 		planned = false;
 		viewConstants = null;
@@ -423,20 +435,64 @@ internal sealed partial class BackendContext : GpuContext
 	internal CommandList Lend()
 	{
 		// The borrower draws into these after the scope that cleared them
-		if ( boundValid && bound.Color is BackendTexture { ResolveTo: not null } color )
-		{
-			color.ResolveTo = null;
-			color.ColorDiscarded = false;
-		}
-
-		if ( boundValid && bound.Depth is BackendTexture depth && bound.Color is not null ) depth.DepthNeeded = true;
-
 		CloseScope();
+		if ( boundValid ) ReadBack( bound );
 
 		// The borrower may draw to any of them
 		recording.Ordered.Clear();
 		BindViewSet( List );
 		return List;
+	}
+
+	/// <summary>
+	/// <see cref="Lend"/>, with the scope on the bound targets for the borrower to draw in (<see cref="BackendDevice.KeepsScopes"/>),
+	/// or null where it needs its own.
+	/// </summary>
+	internal CommandList LendScope( out ILentScope scope )
+	{
+		scope = null;
+		if ( !device.KeepsScopes || !boundValid || AsyncCompute || suspendScopes || bound.Normals is not null || bound.Color is null && bound.Depth is null ) return Lend();
+
+		scope = lentScope ??= new LentScope( this );
+		if ( recording is { Rendering: true } && !scope.IsOpen ) CloseScope( flushClears: false );
+		recording.Ordered.Clear();
+		BindViewSet( List );
+		return List;
+	}
+
+	LentScope lentScope;
+
+	/// <summary>The scope on what's bound, as a borrower draws in it.</summary>
+	sealed class LentScope( BackendContext context ) : ILentScope
+	{
+		public TextureHandle Color => context.bound.Color is BackendTexture color ? color.Handle : default;
+		public TextureHandle Depth => context.bound.Depth is BackendTexture depth ? depth.Handle : default;
+		public bool Srgb => context.bound.SrgbWrite;
+		public int DepthSlice => context.bound.DepthSlice;
+		public bool IsOpen => Color.IsValid && context.ScopeMatches();
+
+		public void Open()
+		{
+			// Where the borrower put them, however they got there
+			context.SetLayout( (BackendTexture)context.bound.Color, ImageLayout.ColorTarget );
+			if ( context.bound.Depth is BackendTexture depth ) context.SetLayout( depth, ImageLayout.DepthTarget );
+			context.EnsureScope();
+		}
+
+		public void Close() => context.CloseScope( flushClears: false );
+
+		public void Leave()
+		{
+			context.FlushClears();
+			ReadBack( context.bound );
+		}
+	}
+
+	/// <summary>Something loads or reads what was drawn into these targets.</summary>
+	static void ReadBack( in StageTarget target )
+	{
+		if ( target.Color is BackendTexture color ) color.ReadBack();
+		if ( target.Depth is BackendTexture depth ) depth.ReadBack();
 	}
 
 	/// <summary>Return the layout for the borrower, registering the first use on a parallel list if needed.</summary>
@@ -687,7 +743,9 @@ internal sealed partial class BackendContext : GpuContext
 			return;
 		}
 
-		FlushClears();
+		// The same targets again, with what's to be cleared still to be
+		var same = device.KeepsScopes && target.Color == bound.Color && target.Depth == bound.Depth && target.Normals == bound.Normals && target.DepthSlice == bound.DepthSlice && target.SrgbWrite == bound.SrgbWrite;
+		if ( !same ) FlushClears();
 		bound = target;
 		boundValid = true;
 		if ( recording is { Rendering: true } && !ScopeMatches() ) CloseScope();
@@ -702,7 +760,7 @@ internal sealed partial class BackendContext : GpuContext
 
 	internal override void Invalidate()
 	{
-		FlushClears();
+		if ( !device.KeepsScopes ) FlushClears();
 		boundValid = false;
 		ForceRebind();
 	}
@@ -743,8 +801,8 @@ internal sealed partial class BackendContext : GpuContext
 		}
 
 		// Lists of one frame record in any order, so it doesn't matter whether the scope that clears it has been here yet
-		if ( color is not null && !clearColor ) color.ResolveTo = null;
-		var resolve = clearColor && !suspendScopes ? color?.ResolveTo : null;
+		if ( color is not null && !clearColor ) color.ReadBack();
+		var resolve = clearColor && !suspendScopes && color is { ResolveTo: not null } && color.ClearedUnread() ? color.ResolveTo : null;
 		if ( color is not null ) color.ColorDiscarded = resolve is not null;
 		if ( resolve is not null )
 		{
@@ -779,8 +837,8 @@ internal sealed partial class BackendContext : GpuContext
 		}
 
 		if ( depth is not null && clearDepth ) System.Threading.Interlocked.Increment( ref depth.DepthClears );
-		if ( depth is not null && !clearDepth ) depth.DepthNeeded = true;
-		var discardDepth = device.DiscardsDepth && depth is { DepthNeeded: false } && color is not null && clearDepth && !suspendScopes;
+		if ( depth is not null && !clearDepth ) depth.ReadBack();
+		var discardDepth = device.DiscardsDepth && color is not null && clearDepth && !suspendScopes && depth is not null && depth.ClearedUnread();
 		if ( depth is not null ) depth.DepthDiscarded = discardDepth;
 
 		var depthTarget = depth is null ? default : new DepthTarget
@@ -824,7 +882,7 @@ internal sealed partial class BackendContext : GpuContext
 			r.List.EndRendering();
 			r.Rendering = false;
 			Stored( r.Color );
-			Stored( r.Color?.ResolveTo );
+			if ( r.Color is { ColorDiscarded: true } ) Stored( r.Color.ResolveTo );
 			Stored( r.Normals );
 			Stored( r.Depth );
 		}
@@ -880,7 +938,10 @@ internal sealed partial class BackendContext : GpuContext
 	void FlushClears()
 	{
 		if ( !clearColor && !clearDepth ) return;
+		var valid = boundValid;
+		boundValid |= device.KeepsScopes;
 		if ( EnsureScope() ) CloseScope( flushClears: false );
+		boundValid = valid;
 		clearColor = clearDepth = false;
 	}
 
@@ -940,8 +1001,13 @@ internal sealed partial class BackendContext : GpuContext
 	void Transition( BackendTexture texture, ImageLayout layout, bool always = false, int firstMip = 0 )
 	{
 		if ( texture is null ) return;
-		if ( texture.DepthDiscarded && layout != ImageLayout.DepthTarget ) texture.DepthNeeded = true;
-		if ( texture.ColorDiscarded && layout != ImageLayout.ColorTarget ) texture.ResolveTo = null;
+		if ( layout is not (ImageLayout.ColorTarget or ImageLayout.DepthTarget) && !resolving )
+		{
+			// To be read, so what's to be cleared has to be by now
+			if ( (clearColor && texture == bound.Color) || (clearDepth && texture == bound.Depth) ) FlushClears();
+			texture.ReadBack();
+		}
+
 		if ( !GraphMeasure.Enabled )
 		{
 			Move( texture, layout, always, firstMip );
@@ -1602,8 +1668,20 @@ internal sealed partial class BackendContext : GpuContext
 			return;
 		}
 
-		if ( !ResolveWeighted( source, destination, 0, 0 ) ) ResolveInto( source, destination );
+		// Its samples are read for no more than a scope could have done
+		FlushClears();
+		resolving = true;
+		try
+		{
+			if ( !ResolveWeighted( source, destination, 0, 0 ) ) ResolveInto( source, destination );
+		}
+		finally
+		{
+			resolving = false;
+		}
 	}
+
+	bool resolving;
 
 	public override void ResolveScratch( in RenderOutput output, RectInt viewport )
 	{

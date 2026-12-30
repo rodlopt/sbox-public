@@ -57,6 +57,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	GpuCommandList list;
 	GpuCommandList lendNext;
+	Borealis.Backend.ILentScope lendNextScope;
+
+	// Whether the block draws in the scope of the frame it's lent by
+	bool lentScoped;
 	bool lent;
 	readonly BufferHandle pipelineTextures;
 
@@ -989,10 +993,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		list = lendNext ?? gpu.BeginCommandList( QueueType.Graphics, "Graphics block" );
 		if ( !lent ) list.WaitForPipelines = services.WaitsForAllPipelines || CameraComponent.DrawsWaitForPipelines;
 		lendNext = null;
+		var lentScope = lendNextScope;
+		lendNextScope = null;
+		lentScoped = lentScope is not null;
 		try
 		{
 			presentTo = null;
-			context.Begin( list );
+			context.Begin( list, lentScope );
 			pendingShader = null;
 			pendingAttributes = null;
 
@@ -1065,8 +1072,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	// The block's attributes, which a draw's own are layered over, as Source 2's contexts layer them
 	RenderAttributes blockAttributes, reusedBlockAttributes;
 
-	/// <summary>Records the next block into the supplied list. Its owner submits it.</summary>
-	internal void LendNextBlock( GpuCommandList list ) => lendNext = list;
+	/// <summary>Records the next block into the supplied list, in <paramref name="scope"/> where it draws on its targets. Its owner submits it.</summary>
+	internal void LendNextBlock( GpuCommandList list, Borealis.Backend.ILentScope scope = null ) => (lendNext, lendNextScope) = (list, scope);
 
 	/// <summary>Binds the frame view set so draws and dispatches can read its environment, lights, clusters and shadows.</summary>
 	internal void BindViewSet( BindingSetHandle viewSet )
@@ -1201,6 +1208,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			{
 				var finished = list;
 				list = null;
+				if ( lentScoped ) SubmitUploads( later: true );
 
 				// A wait on the submit lock can run queued continuations. Graphics is still active here,
 				// but a compute dispatch from a continuation would have no list to record into.
@@ -1218,7 +1226,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			// A viewport's depth range set in a block of its own ends with it (a lent frame keeps its own)
 			if ( !lent ) DepthRange = (0, 1);
 			list = null;
-			lent = false;
+			lent = lentScoped = false;
 			presentTo = null;
 			pendingAttributes = null;
 			pendingMaterial = null;
@@ -3184,6 +3192,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		if ( clearDepth || clearStencil ) context.ClearDepth();
 	}
 
+	/// <summary>The next draw covers all of the bound target (<see cref="Borealis.Backend.GraphicsContext.Discard"/>).</summary>
+	internal void DiscardTarget()
+	{
+		_ = Recording;
+		context.Discard();
+	}
+
 	public override void ClearTexture( Texture texture, Color color )
 	{
 		_ = Recording;
@@ -3753,8 +3768,12 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		var handle = BufferOf( buffer );
 
+		// A copy can't be made inside a scope, which goes on in the frame after the block: before all of the frame, unless
+		// something of this frame may have read what the buffer had
+		var first = MobileRendering.Enabled && WritesFirst( handle );
+
 		// In a block, in order with its draws
-		if ( list is not null )
+		if ( list is not null && !(first && lentScoped && !inUploads) )
 		{
 			// After the game draws queued before it, which may read the old values
 			FlushGameDraws();
@@ -3780,6 +3799,22 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	GpuCommandList uploads;
 	readonly HashSet<BufferHandle> written = new();
+
+	// Every buffer written in this device frame
+	readonly HashSet<BufferHandle> writtenInFrame = new();
+	ulong writtenFrame;
+
+	/// <summary>Whether this is the first write to a buffer in this frame of the device.</summary>
+	bool WritesFirst( BufferHandle buffer )
+	{
+		if ( writtenFrame != gpu.FrameNumber )
+		{
+			writtenFrame = gpu.FrameNumber;
+			writtenInFrame.Clear();
+		}
+
+		return writtenInFrame.Add( buffer );
+	}
 
 	/// <summary>Buffer writes recorded outside blocks, for tests.</summary>
 	public int UploadsRecorded { get; private set; }

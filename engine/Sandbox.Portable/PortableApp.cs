@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using Sandbox.Network;
+using Sandbox.Rendering;
 using Sandbox.VR;
 
 namespace Sandbox.Portable;
@@ -72,6 +74,11 @@ public sealed class PortableApp
 	public bool CoarserEdges { get; init; } = true;
 
 	/// <summary>
+	/// Whether the left controller's menu button opens <see cref="Portable.DebugMenu"/>.
+	/// </summary>
+	public bool DebugMenu { get; init; } = true;
+
+	/// <summary>
 	/// <see cref="Borealis.Vulkan.DeviceOptions.SpecializeShader"/>
 	/// </summary>
 	public Func<byte[], Borealis.Vulkan.SpecializationConstant[], int, byte[]> SpecializeShader { get; init; }
@@ -130,13 +137,27 @@ public sealed class PortableApp
 	/// </summary>
 	public string Step { get; private set; } = "nothing yet";
 
+	/// <summary>
+	/// Whether a frame can be drawn on a thread of its own while the scene runs the next one, as the game window does. Both on one
+	/// thread take longer than a Quest 2 gives a frame.
+	/// </summary>
+	public bool DrawsBeside { get; init; } = true;
+
 	readonly List<CameraComponent> drawn = new();
 	readonly Input.Context input = Input.Context.Create( "Portable" );
 	readonly HeadsetScreen screen = new();
 	bool points;
 	PortablePackage package;
 	PortableGame game;
+	DebugMenu menu;
 	Action startAgain;
+	LoadingView loading;
+	readonly HeadsetCamera camera = new();
+
+	// The loading view is shown until a loaded scene's first frames were drawn behind it
+	bool covered = true;
+	int coveredFrames;
+	RealTimeSince loadedFor;
 
 	/// <summary>
 	/// What the headset's runtime wants of an Android app: its Java virtual machine and a global reference to its activity.
@@ -243,6 +264,9 @@ public sealed class PortableApp
 		} );
 
 		Do( "Starting the renderer", () => Graphics.Initialize( draw: true, scenes: true ) );
+
+		// What the scene changes while a frame of it is drawn on another thread is kept apart from that frame, as in the game window
+		RenderSync.DeferWrites = RenderSync.Overlapping = DrawsBeside && BorealisVulkanFrameThread.Draws;
 		var gpu = ((BorealisVulkanRenderBackend)RenderBackend.Default).Device;
 		Log( $"Drawing with {gpu.Adapter.Name}, driver {gpu.Adapter.DriverVersion}, Vulkan {gpu.Adapter.ApiVersion}{(gpu.Vulkan11 ? " used as 1.1" : "")}. The edges of an eye are drawn {(gpu.DrawsCoarserEdges ? "coarser" : CoarserEdges ? "as the rest, its driver can't do less" : "as the rest")}" );
 		Do( "Loading fonts", () =>
@@ -257,6 +281,7 @@ public sealed class PortableApp
 			Audio.Mixer.LoadFromSettings( ProjectSettings.Mixer, Game.TypeLibrary );
 			Audio.AudioOutput.Initialize();
 		} );
+		if ( DebugMenu ) menu = new( Log );
 		if ( !Audio.AudioOutput.IsOpen ) Log( PortableEngine.HasAudio ? "There's no sound: the device can't be opened" : $"There's no sound: {AudioLibrary ?? "its library"} isn't here" );
 		Do( "Loading the engine's materials", () =>
 		{
@@ -265,6 +290,20 @@ public sealed class PortableApp
 			Sandbox.Rendering.SceneRenderer.WarmUp();
 		} );
 		Do( "Loading the game's resources", () => ResourceLoader.LoadAllGameResource( FileSystem.Mounted ) );
+		loading = new( LoadingScenePath(), package?.Title ?? Ident, Log );
+	}
+
+	/// <summary>
+	/// The project's Loading Scene. Null for none, or when it's the one that takes long to load.
+	/// </summary>
+	string LoadingScenePath()
+	{
+		static string Plain( string path ) => path?.Replace( '\\', '/' ).Trim( '/', ' ' );
+		var path = Plain( package?.GetMeta<string>( "LoadingScene" ) );
+		if ( string.IsNullOrEmpty( path ) ) return null;
+		if ( !string.Equals( path, Plain( package.GetMeta<string>( "StartupScene" ) ), StringComparison.OrdinalIgnoreCase ) ) return path;
+		Log( $"The project's Loading Scene is the scene the game starts with, {path}, so the game's name is shown while that loads" );
+		return null;
 	}
 
 	/// <summary>
@@ -292,14 +331,58 @@ public sealed class PortableApp
 	public void Load( string name, Action<Scene> make )
 	{
 		startAgain = () => Load( name, make );
+		ShowLoading();
 		Do( $"Loading {name}", () =>
 		{
 			Game.ActiveScene?.Destroy();
 			var scene = Game.ActiveScene = new Scene();
 			using var scope = scene.Push();
 			make( scene );
-			(gameCamera, follows, origin) = (null, null, null);
+			camera.Forget();
 		} );
+	}
+
+	/// <summary>
+	/// Have the headset show something before the first scene is read, which takes a while in one go.
+	/// </summary>
+	void ShowLoading()
+	{
+		if ( Drawn > 0 ) return;
+		Do( "Showing that it loads", () =>
+		{
+			var start = Stopwatch.GetTimestamp();
+			while ( Drawn == 0 && Stopwatch.GetElapsedTime( start ).TotalSeconds < ShowLoadingTime )
+			{
+				Update();
+				if ( !VRSystem.IsActive ) return;
+				Draw();
+				if ( VRSystem.Session is not { ShouldRender: true } ) Thread.Sleep( 5 );
+			}
+		} );
+	}
+
+	/// <summary>
+	/// The most seconds until the scene loads without anything to see, and until a loaded one is shown with shaders still compiling.
+	/// </summary>
+	const double ShowLoadingTime = 5, RevealTime = 8;
+
+	/// <summary>
+	/// Whether the loading view is shown instead of the game: while there's no scene that has loaded, and then until it has been
+	/// drawn with everything it needs.
+	/// </summary>
+	bool Covers()
+	{
+		if ( Scene is null or { IsLoading: true } )
+		{
+			(covered, coveredFrames, loadedFor) = (true, 0, 0);
+			return true;
+		}
+
+		if ( !covered ) return false;
+		if ( ++coveredFrames < 5 || loadedFor < RevealTime && RenderBackend.Default is BorealisVulkanRenderBackend { } backend && (backend.Device.DeferredPipelines.Pending > 0 || backend.Services.LoadingModels) ) return true;
+		covered = false;
+		loading?.Close();
+		return false;
 	}
 
 	/// <summary>
@@ -328,7 +411,7 @@ public sealed class PortableApp
 	void UpdateSound()
 	{
 		using var timing = PerformanceStats.Timings.Audio.Scope();
-		Audio.AudioEngine.SetLoading( Scene is null or { IsLoading: true } );
+		Audio.AudioEngine.SetLoading( covered );
 		Audio.MixingThread.UpdateGlobals();
 		Audio.AudioEngine.Tick();
 	}
@@ -342,7 +425,7 @@ public sealed class PortableApp
 	{
 		// A headset has no key to hold to talk, unless the game has it on a gamepad and is played with one. It's open otherwise, and
 		// only what's louder than a room is sent
-		var button = follows is { IsValid: true } && Input.InputActions?.Any( x => x.GamepadCode != GamepadCode.None && string.Equals( x.Name, "voice", StringComparison.OrdinalIgnoreCase ) ) == true;
+		var button = camera.Follows is { IsValid: true } && Input.InputActions?.Any( x => x.GamepadCode != GamepadCode.None && string.Equals( x.Name, "voice", StringComparison.OrdinalIgnoreCase ) ) == true;
 		var mode = button ? VoiceMode.PushToTalk : VoiceMode.OpenMicrophone;
 		if ( Preferences.VoiceMode != mode ) Preferences.VoiceMode = mode;
 
@@ -371,45 +454,74 @@ public sealed class PortableApp
 	}
 
 	/// <summary>
-	/// Run the scene until <paramref name="stop"/>, or until the headset is done with the app.
+	/// Whether the scene has loaded, which the log then says.
 	/// </summary>
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	bool IsReady( double seconds )
+	{
+		if ( Scene is not { IsLoading: false } scene ) return false;
+		Log( $"The scene was ready after {seconds:0.0} s: {scene.GetAllObjects( true ).Count()} objects{(scene.LoadingFailure is { } failure ? $", with {failure}" : "")}" );
+		return true;
+	}
+
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	static int CountSounds()
+	{
+		var playing = new List<SoundHandle>();
+		SoundHandle.GetActive( playing );
+		return playing.Count;
+	}
+
+	/// <summary>
+	/// Run the scene until <paramref name="stop"/>, or until the headset is done with the app. It never touches a scene or what's
+	/// in one itself, only in methods that return: whatever it looks at can stay in its frame, and in memory, for as long as it runs.
+	/// </summary>
+	/// <remarks>
+	/// The frame before can still be drawn on another thread after <see cref="Draw"/>, so what that uses isn't changed here without
+	/// waiting for it.
+	/// </remarks>
 	public void Run( Func<bool> stop )
 	{
 		var clock = Stopwatch.StartNew();
 		var (reported, frames, pictures, missed, reports) = (0.0, 0, 0L, 0, 0);
-		var (tick, draw, slowest, last) = (0.0, 0.0, 0.0, 0L);
+		var (tick, draw, busy, slowest, last) = (0.0, 0.0, 0.0, 0.0, 0L);
 		var (loading, running) = (true, 0);
 		var (gpu, gpuFrames, gpuFrame, settled) = (0.0, 0, 0UL, 0);
 		HeadsetPace pace = null;
 		var (urgent, urgentFrames, urgentGpu, urgentMissed, seen) = (0.0, 0, 0.0, 0, 0UL);
 		var (edgeTurns, coarser, even) = (0, 0.0, 0.0);
 		var asked = 0;
+		var (ended, compares) = (0.0, false);
 		Step = "Loading what the scene draws";
 
 		while ( !stop() )
 		{
+			idle = 0;
+			shown.Clear();
 			var start = clock.Elapsed.TotalMilliseconds;
 			Update();
-			var ticked = clock.Elapsed.TotalMilliseconds;
 			if ( !VRSystem.IsActive )
 			{
 				Log( "The headset is done with the app" );
 				return;
 			}
 
-			var waited = Draw();
+			Draw();
 			if ( GpuProfilerStats.Enabled ) AddPasses();
 			var end = clock.Elapsed.TotalMilliseconds;
 
-			if ( loading && Scene is { IsLoading: false } )
+			if ( loading && IsReady( end / 1000 ) )
 			{
 				loading = false;
 				urgent = end + 1000;
 				Step = "Running";
-				Log( $"The scene was ready after {end / 1000:0.0} s: {Scene.GetAllObjects( true ).Count()} objects{(Scene.LoadingFailure is { } failure ? $", with {failure}" : "")}" );
 			}
 
-			if ( VRSystem.Session is not { ShownTime: > 0 } session )
+			// The scene took what drawing didn't, when both are on this thread
+			if ( !beside ) idle += VRSystem.Session?.ImageWait ?? 0;
+			var (sceneTime, drawTime) = (end - start - idle - (beside ? 0 : drawing), drawing);
+			var frameTime = beside ? Math.Max( sceneTime, drawTime ) : sceneTime + drawTime;
+			if ( VRSystem.Session is not { } session || shown.Count > 0 && shown[^1] <= 0 || last == 0 && shown.Count == 0 )
 			{
 				// The headset is off, or shows something else
 				PortableEngine.PauseAudio( true );
@@ -427,23 +539,47 @@ public sealed class PortableApp
 				Log( $"Starts at {pace.Scale:0%} of the headset's size{(pace.Rate > 0 ? $" and {pace.Rate:0} Hz" : "")}" );
 			}
 
-			var late = last > 0 && session.DisplayPeriod > 0 ? Math.Max( 0, (int)Math.Round( (session.ShownTime - last) / (double)(session.DisplayPeriod * PeriodsPerFrame( session, asked )) ) - 1 ) : 0;
+			var late = 0;
+			foreach ( var time in shown )
+			{
+				if ( last > 0 && time > 0 && session.DisplayPeriod > 0 ) late += Math.Max( 0, (int)Math.Round( (time - last) / (double)(session.DisplayPeriod * PeriodsPerFrame( session, asked )) ) - 1 );
+				last = time;
+			}
+
 			missed += late;
-			last = session.ShownTime;
+
+			// Whoever has the menu open compares things, which it shouldn't change meanwhile
+			var holds = menu is { Holds: true };
+			if ( compares && !holds && pace is not null )
+			{
+				MobileRendering.EyeScale = pace.Scale;
+				if ( pace.Rate > 0 ) session.RequestRefreshRate( pace.Rate );
+				(asked, settled, urgent) = (0, 0, end + 1000);
+				(urgentFrames, urgentGpu, urgentMissed) = (0, 0, 0);
+			}
+
+			compares = holds;
+			if ( menu is { ChoseEdges: true } ) edgeTurns = EdgeTurns.Length;
 			frames++;
-			tick += ticked - start;
-			draw += end - ticked - waited;
-			slowest = Math.Max( slowest, end - start - waited );
+			tick += sceneTime;
+			draw += drawTime;
+			busy += frameTime;
+			slowest = Math.Max( slowest, frameTime );
 
 			var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
-			if ( backend.GpuBusyMs is { } busy && backend.GpuBusyFrame != gpuFrame )
+			var allowed = session.DisplayPeriod * PeriodsPerFrame( session, asked ) / 1e6;
+			double? gpuTime = backend.GpuBusyFrame != gpuFrame ? backend.GpuBusyMs : null;
+			if ( gpuTime is { } took )
 			{
-				(gpuFrame, gpu) = (backend.GpuBusyFrame, gpu + busy);
+				(gpuFrame, gpu) = (backend.GpuBusyFrame, gpu + took);
 				gpuFrames++;
 			}
 
+			menu?.Count( (end - ended) / 1000, late, allowed, gpuTime, sceneTime, drawTime, frameTime, backend.Device.DeferredPipelines.Pending );
+			ended = end;
+
 			// Half a second is enough to see it can't keep up at all
-			if ( pace is not null && !loading && end > urgent && backend.GpuBusyMs is { } now )
+			if ( pace is not null && !holds && !loading && end > urgent && backend.GpuBusyMs is { } now )
 			{
 				urgentMissed += late;
 				if ( backend.GpuBusyFrame != seen ) (seen, urgentGpu, urgentFrames) = (backend.GpuBusyFrame, urgentGpu + now, urgentFrames + 1);
@@ -472,22 +608,18 @@ public sealed class PortableApp
 
 			var seconds = end / 1000 - reported;
 			if ( seconds < ReportTime ) continue;
-			var measured = new HeadsetPace.Measured( frames, missed, gpu / Math.Max( gpuFrames, 1 ), (tick + draw) / frames );
+			var measured = new HeadsetPace.Measured( frames, missed, gpu / Math.Max( gpuFrames, 1 ), busy / frames );
 			var period = session.DisplayPeriod * PeriodsPerFrame( session, asked ) / 1e6;
 			var compiling = backend.Device.DeferredPipelines.Pending;
 			if ( reports++ < 40 || reports % 10 == 0 )
-				Log( $"{(Drawn - pictures) / seconds:0} fps in the headset, {missed} missed. Scene {tick / frames:0.0} ms, drawing {draw / frames:0.0} ms, slowest {slowest:0.0}, GPU {measured.Gpu:0.0} of {period:0.0} ms, {VRSystem.EyeSize.x:0}x{VRSystem.EyeSize.y:0} an eye{(compiling > 0 ? $", {compiling} shaders still compiling" : "")}{(loading ? ", loading" : "")}" );
-			(reported, frames, pictures, missed, tick, draw, slowest) = (end / 1000, 0, Drawn, 0, 0, 0, 0);
+				Log( $"{(Drawn - pictures) / seconds:0} fps in the headset, {missed} missed. Scene {tick / frames:0.0} ms, drawing {draw / frames:0.0} ms{(beside ? " beside it" : inline is { } why and not "covered" ? $" (not beside it: {why})" : "")}, slowest {slowest:0.0}, GPU {measured.Gpu:0.0} of {period:0.0} ms, {VRSystem.EyeSize.x:0}x{VRSystem.EyeSize.y:0} an eye{(compiling > 0 ? $", {compiling} shaders still compiling" : "")}{(loading ? ", loading" : "")}" );
+			(reported, frames, pictures, missed, tick, draw, busy, slowest) = (end / 1000, 0, Drawn, 0, 0, 0, 0, 0);
 			var sound = PortableEngine.AudioReport();
 
 			// Heard as a crackle. Each block more is 12 ms later to the ear
 			if ( sound.Gaps > 0 && !loading && Audio.AudioOutput.Lead < 10 ) Audio.AudioOutput.Lead++;
 			if ( sound.Rate > 0 && (sound.Gaps > 0 || reports <= 3 || reports % 10 == 0) )
-			{
-				var playing = new List<SoundHandle>();
-				SoundHandle.GetActive( playing );
-				Log( $"Sound: {playing.Count} playing, loudest {sound.Peak:0.00}, {sound.Gaps} gaps, {Audio.AudioOutput.Lead} blocks ahead, {sound.Rate} Hz in bursts of {sound.Burst}" );
-			}
+				Log( $"Sound: {CountSounds()} playing, loudest {sound.Peak:0.00}, {sound.Gaps} gaps, {Audio.AudioOutput.Lead} blocks ahead, {sound.Rate} Hz in bursts of {sound.Burst}" );
 			ReportVoice( reports < 40 || reports % 10 == 0 );
 			(gpu, gpuFrames) = (0, 0);
 			if ( loading ) continue;
@@ -495,11 +627,13 @@ public sealed class PortableApp
 
 			// Compiling takes time too, and so did what changed last
 			settled = compiling == 0 ? settled + 1 : 0;
+			if ( holds ) settled = 0;
 			if ( !Paced || settled < 2 || measured.Gpu <= 0 ) continue;
 
 			// With and without, before anything else changes. Not once each, as what's seen changes meanwhile
 			if ( edgeTurns < EdgeTurns.Length && backend.Device is { DrawsCoarserEdges: true } device )
 			{
+				BorealisVulkanRenderBackend.JoinRenderThread();
 				if ( EdgeTurns[edgeTurns] ) coarser += measured.Gpu;
 				else even += measured.Gpu;
 				device.CoarserEdges = ++edgeTurns == EdgeTurns.Length ? coarser < even : EdgeTurns[edgeTurns];
@@ -524,8 +658,8 @@ public sealed class PortableApp
 				continue;
 			}
 
-			if ( pace.Next( measured, period ) is not { } why ) continue;
-			Log( why );
+			if ( pace.Next( measured, period ) is not { } change ) continue;
+			Log( change );
 			MobileRendering.EyeScale = pace.Scale;
 			WritePace( pace.Kept );
 			if ( pace.Rate != rate ) (asked, _) = (0, session.RequestRefreshRate( pace.Rate ));
@@ -590,7 +724,7 @@ public sealed class PortableApp
 			timedFrames = 0;
 		}
 
-		GpuProfilerStats.Enabled = reports < 40 && reports % 3 == 2;
+		GpuProfilerStats.Enabled = reports < 40 && reports % 3 == 2 || menu is { TimesPasses: true };
 	}
 
 	void AddPasses()
@@ -606,16 +740,22 @@ public sealed class PortableApp
 	}
 
 	/// <summary>
-	/// A frame of the engine and the scene, up to drawing it.
+	/// A frame of the engine and the scene, up to drawing it. The frame before can still be drawn meanwhile.
 	/// </summary>
 	public void Update()
 	{
+		// Before anything looks at the time, so that the scene's steps are as even as the display's
+		var waiting = Stopwatch.GetTimestamp();
+		VRSystem.WaitForFrame();
+		idle += Stopwatch.GetElapsedTime( waiting ).TotalMilliseconds;
+
 		Application.FrameCount++;
 		PerformanceStats.Timings.FlipAll();
 		RealTime.Update( RealTime.NowDouble );
 		Time.Update( RealTime.Now, RealTime.Delta );
 		UI.PanelRealTime.Update();
 		VRSystem.FrameStart();
+		menu?.Read();
 
 		FrameStartWaiters.Complete();
 		if ( game.StartsAgain )
@@ -632,7 +772,7 @@ public sealed class PortableApp
 			TextRendering.Tick();
 			TextureLoader.VideoTextureLoader.TickVideoPlayers();
 
-			if ( follows is { IsValid: true } ) follows.LocalTransform = gameCamera.Value;
+			camera.PutBack();
 			if ( scene is not null )
 			{
 				// A frame that took long (the headset was off) isn't a long jump for the scene
@@ -642,7 +782,7 @@ public sealed class PortableApp
 			}
 
 			// A game made for VR reads the controllers itself
-			HeadsetGamepad.Update( follows is { IsValid: true }, points );
+			HeadsetGamepad.Update( camera.Follows is { IsValid: true }, points );
 			input.Flip();
 			input.Push();
 			Input.Process();
@@ -654,8 +794,10 @@ public sealed class PortableApp
 			Connection.ClearUpdateContextInput();
 			if ( scene is { IsValid: true } )
 			{
-				PlaceCamera( scene );
+				camera.Place( scene );
+				var follows = camera.Follows;
 				points = screen.Update( scene, follows, follows is { IsValid: true } ? follows.WorldTransform : null );
+				menu?.Place( scene );
 
 				// The ears are where the head is, not where the game left its camera
 				if ( follows is { IsValid: true } && scene.Listener is { } ears ) ears.Transform = new( follows.WorldPosition, follows.WorldRotation );
@@ -663,15 +805,44 @@ public sealed class PortableApp
 
 			RunTasks();
 			UpdateVoice();
+			if ( Covers() )
+			{
+				Join();
+				TextBatch.Update( all: true );
+				loading?.Update();
+			}
+
 			GlobalContext.Current.UISystem.Simulate( points );
 		}
 
 		UpdateSound();
+	}
 
-		// Another one by now, maybe
-		if ( Scene is not { } drawing ) return;
-		using var drawingScope = drawing.Push();
-		drawing.PreCameraRender();
+	// Milliseconds the frame that runs has waited for the headset and for drawing, and what drawing the last one took
+	double idle, drawing;
+
+	// Whether the last frame was given to the render thread, and why it wasn't
+	bool beside;
+	string inline;
+
+	// When the frames that ended since the last time were seen, 0 for one without a picture
+	readonly List<long> shown = new();
+	Scene drawnScene;
+	Action draw;
+
+	/// <summary>
+	/// Wait until the frame before is drawn, and begin this one in the renderer.
+	/// </summary>
+	void Join()
+	{
+		var start = Stopwatch.GetTimestamp();
+		var pending = BorealisVulkanRenderBackend.DrawingOnRenderThread;
+		(RenderBackend.Default as BorealisVulkanRenderBackend)?.FollowFrame();
+		BorealisVulkanRenderBackend.JoinRenderThread();
+		if ( pending ) idle += Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
+		if ( !beside || drawnScene is null ) return;
+		drawnScene = null;
+		shown.Add( VRSystem.Session?.ShownTime ?? 0 );
 	}
 
 	static void RunTasks()
@@ -681,73 +852,79 @@ public sealed class PortableApp
 	}
 
 	/// <summary>
-	/// Draw the scene into the headset. Returns the milliseconds spent waiting for it.
+	/// Prepare what the scene looks like now, and draw it into the headset: on the render thread, while the next frame runs, unless
+	/// something needs this one.
 	/// </summary>
-	double Draw()
+	void Draw()
 	{
-		double waited;
+		Join();
+		RenderSync.Run();
 		var scene = Scene;
+		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
+		inline = !DrawsBeside || !BorealisVulkanFrameThread.Draws ? "off" : covered ? "covered" : scene is null ? "no scene" : null;
+		GameDrawExtract.BeginFrame();
 		using ( scene?.Push() )
 		{
-			if ( scene is not null )
-			{
-				Sandbox.Rendering.SceneRenderer.Current.DrawCaptures();
-				scene.ExtractRender( drawn );
-			}
+			if ( !covered ) TextBatch.Update( all: false );
+			if ( scene is not null ) scene.ExtractRender( drawn );
+			else drawn.Clear();
+			GameDrawExtract.Extract( drawn, record: inline is null );
+		}
 
-			var start = Stopwatch.GetTimestamp();
-			VRSystem.BeginRenderFrame();
-			waited = Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
+		// What preparing it changed
+		RenderSync.Run();
+		inline ??= RenderSync.GameDrawsInFrame;
+		drawnScene = scene;
+		VRSystem.HandOverFrame();
+		beside = inline is null && backend.HandOverRenderFrame( null, draw ??= DrawFrame );
+		if ( !beside )
+		{
+			GameDrawExtract.Learning( true );
 			try
 			{
-				if ( scene is not null )
-				{
-					scene.DrawRender( drawn, default, null );
-					if ( VRSystem.Session is { ShouldRender: true } ) Drawn++;
-				}
+				using ( scene?.Push() ) DrawFrame();
 			}
 			finally
 			{
-				// The headset's frame has to end whatever happens to the picture
-				VRSystem.EndRenderFrame();
+				GameDrawExtract.Learning( false );
+				drawnScene = null;
 			}
+
+			shown.Add( VRSystem.Session?.ShownTime ?? 0 );
 		}
 
-		RenderTarget.EndOfFrame();
-		EngineLoop.DrainFrameEndDisposables();
-		return waited;
+		SceneWorld.RunEndOfFrameDeletes();
+		EngineLoop.EndOfFrame();
 	}
 
-	// The camera of a scene that wasn't made for VR, where the game last put it and where the head was then
-	CameraComponent follows;
-	Transform? gameCamera;
-	Transform? origin;
-
 	/// <summary>
-	/// A scene without a camera for VR is seen from its own camera, which the head moves and turns. The game doesn't notice:
-	/// before its next frame the camera is where it left it.
+	/// Draw what was prepared, on whichever thread.
 	/// </summary>
-	void PlaceCamera( Scene scene )
+	void DrawFrame()
 	{
-		if ( scene.Camera is not { } camera ) return;
-		if ( camera != follows )
+		var start = Stopwatch.GetTimestamp();
+		try
 		{
-			follows = null;
-			if ( scene.GetAllComponents<CameraComponent>().Any( x => x.TargetEye != StereoTargetEye.None ) ) return;
-			follows = camera;
-			follows.TargetEye = StereoTargetEye.Both;
+			// First, as the wait for the frame after it goes on until this one begins
+			VRSystem.BeginRenderFrame();
+			SceneRenderer.Current.DrawCaptures();
+			if ( drawnScene is not null )
+			{
+				VRSystem.HidesEyes = covered && loading is not null;
+				drawnScene.DrawRender( drawn, default, null );
+			}
+
+			VRSystem.HidesEyes = false;
+			if ( covered ) loading?.Draw( ((BorealisVulkanRenderBackend)RenderBackend.Default).Device.DeferredPipelines.Pending > 0 );
+			if ( VRSystem.Session is { ShouldRender: true } && (covered ? loading is { Ready: true } : drawnScene is not null) ) Drawn++;
 		}
+		finally
+		{
+			VRSystem.HidesEyes = false;
 
-		gameCamera = camera.LocalTransform;
-		if ( VRInput.Current is not { } input || !VRSystem.EyesTracked ) return;
-
-		var head = VRSystem.GetHeadTransform();
-		origin ??= new Transform( head.Position, Rotation.FromYaw( head.Rotation.Yaw() ) );
-
-		// Only turned around the vertical, as a tilted world makes people ill
-		var place = camera.WorldTransform;
-		var turn = Rotation.FromYaw( place.Rotation.Yaw() ) * origin.Value.Rotation.Inverse;
-		input.Anchor = new Transform( place.Position - turn * origin.Value.Position, turn );
-		camera.WorldTransform = input.Head.WithScale( place.Scale );
+			// The headset's frame has to end whatever happens to the picture
+			VRSystem.EndRenderFrame();
+			drawing = Stopwatch.GetElapsedTime( start ).TotalMilliseconds - (VRSystem.Session?.ImageWait ?? 0);
+		}
 	}
 }

@@ -155,7 +155,7 @@ internal sealed unsafe partial class XRSession
 
 		// Located as of the frame's predicted time. A pose the runtime can't place yet is left to the caller's last
 		var location = new XrSpaceLocation();
-		var result = xrLocateSpace( spaces[(int)hand], appSpace, displayTime, &location );
+		var result = xrLocateSpace( spaces[(int)hand], appSpace, GameTime, &location );
 
 		const ulong validFlags = XrConstants.SpaceLocationPositionValid | XrConstants.SpaceLocationOrientationValid;
 		if ( result != XrResult.Success || (location.locationFlags & validFlags) != validFlags )
@@ -182,7 +182,7 @@ internal sealed unsafe partial class XRSession
 			handJointsMotionRange = range == MotionRange.Hand ? XrHandJointsMotionRange.Unobstructed : XrHandJointsMotionRange.ConformingToController,
 		};
 
-		var locateInfo = new XrHandJointsLocateInfoEXT { next = &motionRange, baseSpace = appSpace, time = displayTime };
+		var locateInfo = new XrHandJointsLocateInfoEXT { next = &motionRange, baseSpace = appSpace, time = GameTime };
 		var source = new XrHandTrackingDataSourceStateEXT();
 		var locations = stackalloc XrHandJointLocationEXT[XrConstants.HandJointCount];
 		var result = new XrHandJointLocationsEXT { next = &source, jointCount = XrConstants.HandJointCount, jointLocations = locations };

@@ -1,0 +1,2 @@
+DOTNET_TC_CallCountingDelayMs=0
+DOTNET_TieredPGO_InstrumentedTierAlwaysOptimized=1

@@ -52,6 +52,9 @@ internal sealed partial class BackendContext
 		_ => pass + suffix,
 	};
 
+	/// <inheritdoc/>
+	internal override bool CanDrawDepthAlone => EnsureScope() && recording is { Color.Samples: <= 1, Depth: not null, Normals: null };
+
 	bool DrawSurface( SurfaceMaterial material, StringToken shaderMode, RenderMesh mesh, in RenderMesh.Draw draw, int firstInstance, int instances, int depthBias, float slopeScaledDepthBias, bool stripPixelShader, in IndirectDraws indirect )
 	{
 		if ( mesh.Geometry is not IBackendGeometry source || !source.Use() ) return false;
@@ -61,7 +64,8 @@ internal sealed partial class BackendContext
 
 		// The targets are this scope's only once it's open
 		var r = recording;
-		var noColor = stripPixelShader || r.Color is null;
+		var alone = DepthAlone && r.Color is not null;
+		var noColor = stripPixelShader || r.Color is null || alone;
 		var state = DrawState( material, noColor );
 		string name;
 		if ( noColor )
@@ -99,7 +103,7 @@ internal sealed partial class BackendContext
 
 		if ( pass is null ) return false;
 
-		var color = noColor ? Format.Unknown : FormatOfTarget( r.Color, r.Srgb );
+		var color = noColor && !alone ? Format.Unknown : FormatOfTarget( r.Color, r.Srgb );
 		var depth = r.Depth is null ? Format.Unknown : BackendDevice.FormatOf( r.Depth );
 		var geometry = GeometryFor( source, draw );
 
@@ -109,8 +113,9 @@ internal sealed partial class BackendContext
 		// Use prepass coverage for cutouts so the colour pass keeps early depth testing.
 		var depthEqual = (DepthDrawnFirst || CutoutsDepthDrawnFirst && state.AlphaTest && !SurfaceProgram.HasDepthBias( state )) && BackendDevice.ColourAfterDepthDrawn && !noColor && state.DepthWrite && !state.DrawsTranslucent;
 		var samples = (r.Color ?? r.Depth).Samples;
-		var pipeline = program.Pipeline( pass, geometry.Layout, color, depth, samples, vertexConstants, pixelConstants, vertexKey * 31 + pixelKey, state, opaqueFade: LookupCombo( OpaqueFadeCombo ) is > 0, depthEqual: depthEqual, specialized: program.Features( material ), normals: r.Normals is not null, tools: noColor ? ToolsPass.None : ToolsPass, stencil: OverlayStencil );
-		var generic = GenericSurfacePipeline( program, pass, geometry.Layout, color, depth, samples, state, false, depthEqual, r.Normals is not null, noColor ? ToolsPass.None : ToolsPass, OverlayStencil, false, ref pipeline );
+		var pipeline = alone ? program.DepthAlonePipeline( pass, geometry.Layout, color, depth, vertexConstants, pixelConstants, vertexKey * 31 + pixelKey, state, program.Features( material ), OverlayStencil )
+			: program.Pipeline( pass, geometry.Layout, color, depth, samples, vertexConstants, pixelConstants, vertexKey * 31 + pixelKey, state, opaqueFade: LookupCombo( OpaqueFadeCombo ) is > 0, depthEqual: depthEqual, specialized: program.Features( material ), normals: r.Normals is not null, tools: noColor ? ToolsPass.None : ToolsPass, stencil: OverlayStencil );
+		var generic = !alone && GenericSurfacePipeline( program, pass, geometry.Layout, color, depth, samples, state, false, depthEqual, r.Normals is not null, noColor ? ToolsPass.None : ToolsPass, OverlayStencil, false, ref pipeline );
 		if ( r.Pipeline != pipeline )
 		{
 			r.List.SetPipeline( pipeline );

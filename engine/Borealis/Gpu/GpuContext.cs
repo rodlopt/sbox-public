@@ -498,6 +498,19 @@ internal abstract class GpuContext : IDisposable
 	internal bool CutoutsDepthDrawnFirst { get; set; }
 
 	/// <summary>
+	/// Whether model draws only draw their depth, in a pass that has colour as well: what a tiled GPU's cutouts are drawn
+	/// with first (<see cref="Features.MeshRenderFeature.CutoutsDepthFirst"/>), as a pass of their own would cost it more than
+	/// they do. Materials that aren't <see cref="GpuMaterial.DrawsDepthAlone"/> can't.
+	/// </summary>
+	internal bool DepthAlone { get; set; }
+
+	/// <summary>
+	/// Whether <see cref="DepthAlone"/> can be used for what's drawn next. Not with several samples, whose edges are smoothed by
+	/// how much of each a cutout's colour covers.
+	/// </summary>
+	internal virtual bool CanDrawDepthAlone => false;
+
+	/// <summary>
 	/// Whether <paramref name="view"/>'s ids this frame can be resolved (<see cref="GpuDevice.ResolvesIds"/>): its state was
 	/// cleared for this frame's prepass, which kept its whole prepass's ids with their instance records. On the frame's
 	/// context, after <see cref="BeginGpuDrivenView"/>.

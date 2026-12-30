@@ -122,6 +122,9 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometry
 	/// <summary>Whether its render state draws both faces (<see cref="TwoSided"/>, or a field of its shader's).</summary>
 	public override bool DrawsTwoSided => RenderState.TwoSided;
 
+	/// <inheritdoc/>
+	internal override bool DrawsDepthAlone => RenderState is { AlphaTest: true, DepthWrite: true, DepthTest: true, DrawsTranslucent: false } state && !SurfaceProgram.HasDepthBias( state );
+
 	Resolved resolved;
 
 	/// <summary>The compiled shader material used for draws the surface cannot handle, or null.</summary>

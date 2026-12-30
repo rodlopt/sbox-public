@@ -17,9 +17,14 @@ internal static class MobileRendering
 	public static Func<byte[], Borealis.Vulkan.SpecializationConstant[], int, byte[]> SpecializeShader { get; set; }
 
 	/// <summary>
-	/// How much of the headset's own size its eyes are drawn at.
+	/// How much of the size a headset asks for its eyes are drawn at, up to <see cref="LargestEyeScale"/>.
 	/// </summary>
 	public static float EyeScale { get; set; } = 1;
+
+	/// <summary>
+	/// Headsets ask for less than their display has: a Quest 3 for 1680 pixels across, of 2064.
+	/// </summary>
+	public const float LargestEyeScale = 1.3f;
 
 	/// <summary>
 	/// Whether to draw the edges of an eye with fewer pixels, where its driver can.
@@ -72,6 +77,8 @@ internal static class MobileRendering
 		device.Surfaces.SpecializeInBackground = false;
 		device.Surfaces.SpecializeFeatures = true;
 		device.DiscardsDepth = true;
+		device.KeepsScopes = true;
+		PainterBatcher.SeparatesSimple = true;
 		device.GpuDriven = false;
 
 		// These GPUs read a uniform buffer much faster than a storage buffer
@@ -84,6 +91,7 @@ internal static class MobileRendering
 		device.Gpu.SetAnisotropyLimit( Anisotropy );
 		Borealis.Features.LightBinnerFeature.CullLightsOnCpu = true;
 		Borealis.FrameRecorder.WholePasses = true;
+		Borealis.Features.MeshRenderFeature.CutoutsDepthFirst = true;
 		Borealis.Shadows.ShadowReceiverMasks.Enabled = false;
 		Borealis.Shadows.ShadowMapper.FarCascadeCache = false;
 
@@ -102,5 +110,8 @@ internal static class MobileRendering
 		Rendering.ShadowMapper.MaxCascades = 2;
 		Rendering.ShadowMapper.MaxCascadeResolution = 1024;
 		Rendering.ShadowMapper.CascadeDistance = 2500;
+
+		// One sample of the shadow for each pixel, rather than 16
+		Rendering.ShadowMapper.ShadowFilter = 0;
 	}
 }

@@ -18,7 +18,7 @@ internal sealed unsafe class ShaderSpecializer
 	/// <summary>
 	/// Change when what's made does, to not use what the last one made.
 	/// </summary>
-	const int Version = 6;
+	const int Version = 8;
 
 	/// <summary>
 	/// The surface shaders' constant for what to leave out (kMobileOff, Shaders/mobile-shaders.patch).
@@ -108,6 +108,7 @@ internal sealed unsafe class ShaderSpecializer
 			if ( pixel && way != Way.Trimmed && made is not null && WithoutTurns( made ) is { } straight ) made = Run( straight, [], 1 ) ?? made;
 			if ( way == Way.NoNonUniform && made is not null ) made = WithoutNonUniform( made );
 			if ( pixel && way != Way.Trimmed && made is not null ) made = HalfPrecision.Mark( made );
+			if ( !pixel && made is not null ) made = WithSamePositions( made );
 			log( $"Shader {key[..8]}: {spirv.Length / 1024.0:0.0} KB, {(made is null ? "couldn't be specialized" : $"{made.Length / 1024.0:0.0} KB specialized")} in {Stopwatch.GetElapsedTime( start ).TotalSeconds:0.0} s" );
 			if ( made is null ) return null;
 
@@ -222,6 +223,28 @@ internal sealed unsafe class ShaderSpecializer
 		}
 
 		return found ? MemoryMarshal.AsBytes<uint>( words ).ToArray() : null;
+	}
+
+	/// <summary>
+	/// Says that a vertex shader's position has to come out the same as another's that works it out in the same way: a cutout's
+	/// colour is only drawn where its depth is what was drawn first.
+	/// </summary>
+	static byte[] WithSamePositions( byte[] spirv )
+	{
+		const int opDecorate = 71, opMemberDecorate = 72, builtIn = 11, position = 0, invariant = 18;
+		var words = MemoryMarshal.Cast<byte, uint>( spirv );
+		var result = new List<uint>( words.Length + 4 );
+		result.AddRange( words[..5] );
+		for ( int i = 5; i < words.Length; )
+		{
+			var (op, count) = (words[i] & 0xffff, (int)(words[i] >> 16));
+			result.AddRange( words.Slice( i, count ) );
+			if ( op == opDecorate && count == 4 && words[i + 2] == builtIn && words[i + 3] == position ) result.AddRange( [3 << 16 | opDecorate, words[i + 1], invariant] );
+			if ( op == opMemberDecorate && count == 5 && words[i + 3] == builtIn && words[i + 4] == position ) result.AddRange( [4 << 16 | opMemberDecorate, words[i + 1], words[i + 2], invariant] );
+			i += count;
+		}
+
+		return MemoryMarshal.AsBytes<uint>( result.ToArray() ).ToArray();
 	}
 
 	static byte[] WithoutNonUniform( byte[] spirv )

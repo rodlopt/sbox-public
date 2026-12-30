@@ -302,6 +302,12 @@ public abstract class GpuDevice
 	/// <summary>Allocate vertex-cache space this frame and return its first vertex, or -1 when the frame has none left.</summary>
 	public abstract int AllocateVertexCache( int vertices );
 
+	/// <summary>
+	/// The frame whose skinned vertices later renders may draw again instead of skinning the same pose, or -1 when every
+	/// render skins its own.
+	/// </summary>
+	internal virtual long SharedSkinningFrame => -1;
+
 	/// <summary>Where a queued morph is in the atlas once generated: u offset, u range, v offset, v range.</summary>
 	public abstract Vector4 MorphSubrect( int handle );
 

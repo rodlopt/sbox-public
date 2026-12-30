@@ -5,6 +5,37 @@ using Num = System.Numerics;
 
 namespace Borealis.Backend;
 
+/// <summary>
+/// The scope a frame draws in, for a block recorded into the frame's list to draw in too. A tiled GPU writes its tiles to memory
+/// and reads them back between one scope and the next on the same targets, which takes it longer than most draws do.
+/// </summary>
+public interface ILentScope
+{
+	/// <summary>Its colour target.</summary>
+	TextureHandle Color { get; }
+
+	/// <summary>Its depth target, or default.</summary>
+	TextureHandle Depth { get; }
+
+	/// <summary>Whether colour is written through its sRGB view.</summary>
+	bool Srgb { get; }
+
+	/// <summary>The array layer of <see cref="Depth"/> drawn to.</summary>
+	int DepthSlice { get; }
+
+	/// <summary>Whether it's open in the list.</summary>
+	bool IsOpen { get; }
+
+	/// <summary>Open it, clearing what's still to be cleared. Its targets are in the layouts for drawing.</summary>
+	void Open();
+
+	/// <summary>Close it.</summary>
+	void Close();
+
+	/// <summary>Something else is about to use its targets, with it closed: do the clears that waited for its first draw.</summary>
+	void Leave();
+}
+
 /// <summary>Records immediate draws, dispatches and copies into one command list. The context tracks texture layouts and opens rendering scopes on demand.</summary>
 /// <remarks>
 /// Layouts are tracked per texture, not per mip, and recording order is assumed to be submission order, as
@@ -52,6 +83,10 @@ public sealed class GraphicsContext
 	/// <summary>Requested shader mode. Null selects the first mode. Draws skip shaders that lack the requested mode.</summary>
 	public string Mode { get; set; }
 
+	// The scope of the frame whose list this block records into, and whether that's the one open
+	ILentScope lentScope;
+	bool inLentScope;
+
 	enum DepthUse { None, ReadOnly, Write }
 	DepthUse scopeDepth;
 
@@ -78,8 +113,11 @@ public sealed class GraphicsContext
 	/// <summary>The drawer binding shaders.</summary>
 	public ShaderDrawer Drawer => drawer;
 
-	/// <summary>Start recording a new list without a target. Submit lists in recording order because texture layouts carry over.</summary>
-	public void Begin( CommandList list )
+	/// <summary>
+	/// Start recording a new list without a target. Submit lists in recording order because texture layouts carry over. Draws on
+	/// the targets of <paramref name="lent"/> go in that scope, open already or not, which <see cref="FinishReadable"/> leaves open.
+	/// </summary>
+	public void Begin( CommandList list, ILentScope lent = null )
 	{
 		List = list;
 		rendering = false;
@@ -94,7 +132,28 @@ public sealed class GraphicsContext
 		dispatched.Clear();
 		deferredChain = default;
 		ReleaseIdleScratch();
+		discarded = default;
+		lentScope = null;
+		inLentScope = false;
+		if ( lent is null ) return;
+
+		SetTarget( lent.Color, lent.Depth, lent.Srgb, lent.DepthSlice );
+		lentScope = lent;
+		if ( !lent.IsOpen ) return;
+		rendering = inLentScope = true;
+		scopeDepth = DepthUse.Write;
 	}
+
+	/// <summary>Something other than a draw in the lent scope is about to use <paramref name="texture"/>.</summary>
+	void LeaveLentScope( TextureHandle texture )
+	{
+		if ( lentScope is { } lent && texture.IsValid && (texture == lent.Color || texture == lent.Depth) ) lent.Leave();
+	}
+
+	/// <summary>
+	/// Whether a draw on the bound target can go in the lent scope, which writes depth and attaches it to every draw.
+	/// </summary>
+	bool FitsLentScope() => lentScope is { } lent && Target.IsValid && Target == lent.Color && Depth == lent.Depth && DepthSlice == lent.DepthSlice && SrgbWrite == WritesSrgb( Target, lent.Srgb );
 
 	/// <summary>Minimum idle time before a target-sized scratch texture can be released. The device frame threshold must also be met.</summary>
 	internal static double ScratchIdleSeconds { get; set; } = 20;
@@ -235,6 +294,17 @@ public sealed class GraphicsContext
 	/// <summary>Whether the colour target is written through its sRGB view (<see cref="SetTarget(TextureHandle, TextureHandle, bool)"/>).</summary>
 	public bool SrgbWrite { get; private set; }
 
+	/// <summary>
+	/// The next draw covers the whole target: a tiled GPU needn't read what's in it back into its tiles first. Nothing once
+	/// something has drawn into the open scope.
+	/// </summary>
+	public void Discard()
+	{
+		if ( !rendering ) discarded = Target;
+	}
+
+	TextureHandle discarded;
+
 	/// <summary>Fill the whole target with <paramref name="color"/>. Nothing with depth alone bound.</summary>
 	public void Clear( Num.Vector4 color )
 	{
@@ -252,6 +322,8 @@ public sealed class GraphicsContext
 	{
 		if ( !Depth.IsValid ) return;
 		EndScope();
+		LeaveLentScope( Depth );
+		LeaveLentScope( Target );
 		TransitionForWrite( Depth, ImageLayout.DepthTarget );
 		var depth = new DepthTarget { Texture = Depth, Layer = DepthSlice, Load = LoadOp.Clear, Store = StoreOp.Store };
 		if ( Target.IsValid )
@@ -1421,13 +1493,27 @@ public sealed class GraphicsContext
 
 	/// <summary>
 	/// Close any open rendering scope and leave every texture readable, as a block's last commands: later lists can then
-	/// sample what this one drew by bindless index, which no layout tracking sees.
+	/// sample what this one drew by bindless index, which no layout tracking sees. A lent scope stays as it is, with its
+	/// targets, for what the frame draws next.
 	/// </summary>
 	public void FinishReadable()
 	{
 		deferredChain = default;
-		EndScope();
 		finishing.Clear();
+		if ( lentScope is { } lent )
+		{
+			foreach ( var (texture, layout) in layouts )
+				if ( layout != ImageLayout.ShaderRead && texture != lent.Color && texture != lent.Depth ) finishing.Add( texture );
+
+			if ( finishing.Count > 0 || !inLentScope ) EndScope();
+			foreach ( var texture in finishing ) Transition( texture, ImageLayout.ShaderRead );
+			finishing.Clear();
+			lentScope = null;
+			rendering = inLentScope = false;
+			return;
+		}
+
+		EndScope();
 		finishing.AddRange( layouts.Keys );
 		foreach ( var texture in finishing ) Transition( texture, ImageLayout.ShaderRead );
 		finishing.Clear();
@@ -1645,10 +1731,27 @@ public sealed class GraphicsContext
 			}
 		}
 
+		if ( targetMips == 0 && depthMips == 0 && targetStorageMips == 0 && !samplesDepth && drawMixed.Count == 0 && FitsLentScope() )
+		{
+			if ( !inLentScope || !rendering )
+			{
+				EndScope();
+				Transition( Target, ImageLayout.ColorTarget );
+				if ( Depth.IsValid ) Transition( Depth, ImageLayout.DepthTarget );
+				lentScope.Open();
+				rendering = inLentScope = true;
+				scopeDepth = DepthUse.Write;
+			}
+
+			return Depth.IsValid ? depthFormat : Format.Unknown;
+		}
+
 		// Depth-test-only draws may share a writable depth scope unless they sample it. Storage writes to colour mips require a fresh scope to order consecutive writes.
 		var mipsReadable = (targetMips & ~scopeTargetMips) == 0 && (depthMips & ~scopeDepthMips) == 0 && targetStorageMips == 0;
-		if ( rendering && mipsReadable && (scopeDepth == depth || scopeDepth == DepthUse.Write && depth == DepthUse.ReadOnly && !samplesDepth) ) return depth == DepthUse.None ? Format.Unknown : depthFormat;
+		if ( rendering && !inLentScope && mipsReadable && (scopeDepth == depth || scopeDepth == DepthUse.Write && depth == DepthUse.ReadOnly && !samplesDepth) ) return depth == DepthUse.None ? Format.Unknown : depthFormat;
 		EndScope();
+		LeaveLentScope( Target );
+		if ( depth != DepthUse.None ) LeaveLentScope( Depth );
 
 		var depthTarget = default( DepthTarget );
 		if ( depth != DepthUse.None )
@@ -1672,7 +1775,9 @@ public sealed class GraphicsContext
 			TransitionForWrite( Target, ImageLayout.ColorTarget );
 			MaskBarriers( Target, targetMips, ImageLayout.ColorTarget, ImageLayout.ShaderRead );
 			MaskBarriers( Target, targetStorageMips, ImageLayout.ColorTarget, ImageLayout.General );
-			List.BeginRendering( [new ColorTarget { Texture = Target, Load = LoadOp.Load, Store = StoreOp.Store, Srgb = SrgbWrite }], depthTarget );
+			// Cleared rather than undefined, in case the draw's pipeline isn't made yet
+			List.BeginRendering( [new ColorTarget { Texture = Target, Load = discarded == Target ? LoadOp.Clear : LoadOp.Load, Store = StoreOp.Store, Srgb = SrgbWrite, ClearColor = new( 0, 0, 0, 1 ) }], depthTarget );
+			discarded = default;
 		}
 		else List.BeginRendering( [], depthTarget );
 		rendering = true;
@@ -1775,8 +1880,15 @@ public sealed class GraphicsContext
 	void EndScope()
 	{
 		if ( !rendering ) return;
-		List.EndRendering();
 		rendering = false;
+		if ( inLentScope )
+		{
+			inLentScope = false;
+			lentScope.Close();
+			return;
+		}
+
+		List.EndRendering();
 
 		// The attachments' mips sampled in place go back to their textures' tracked layouts
 		if ( scopeTargetMips != 0 ) MaskBarriers( Target, scopeTargetMips, ImageLayout.ShaderRead, ImageLayout.ColorTarget );
@@ -1797,6 +1909,7 @@ public sealed class GraphicsContext
 	void TransitionForWrite( TextureHandle texture, ImageLayout layout )
 	{
 		if ( deferredChain.Chain.IsValid && (texture == deferredChain.Depth || texture == deferredChain.Chain) ) BuildDeferredChain();
+		LeaveLentScope( texture );
 		if ( LayoutOf( texture ) != layout )
 		{
 			Transition( texture, layout );
@@ -1824,6 +1937,7 @@ public sealed class GraphicsContext
 		// A deferred chain before anything uses it (a copy) or writes the depth it's built from
 		if ( deferredChain.Chain.IsValid && (texture == deferredChain.Chain || texture == deferredChain.Depth && layout is ImageLayout.DepthTarget or ImageLayout.General or ImageLayout.CopyDestination) ) BuildDeferredChain();
 
+		if ( layout is not (ImageLayout.ColorTarget or ImageLayout.DepthTarget) ) LeaveLentScope( texture );
 		var from = LayoutOf( texture );
 		drawer.TextureTransition( List, texture, layout, from != layout );
 		if ( from == layout ) return;

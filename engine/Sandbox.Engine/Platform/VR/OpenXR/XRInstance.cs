@@ -20,6 +20,7 @@ internal sealed unsafe partial class XRInstance : IDisposable
 		"XR_EXT_hand_tracking_data_source",
 		"XR_FB_display_refresh_rate",
 		"XR_EXT_performance_settings",
+		"XR_KHR_android_thread_settings",
 	];
 
 	internal nint Handle;

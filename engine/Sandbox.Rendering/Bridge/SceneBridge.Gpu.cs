@@ -703,6 +703,7 @@ internal sealed partial class SceneBridge
 		state.View.ToneMapScalar = toneMapScalar;
 		state.View.CascadesFor = cascadesFor;
 		state.System.MayFinishLater = child;
+		if ( MobileRendering.Enabled ) state.System.DepthPrepass = false;
 
 		var size = new Vector2Int( target.Width, target.Height );
 		var samples = depthTarget is null ? 1 : Source2Formats.Samples( depthTarget.MultisampleType );
@@ -832,6 +833,7 @@ internal sealed partial class SceneBridge
 		uberAttributes.Clear();
 		var effects = uberMaterial is null ? UberPostEffect.None : SceneCamera.OutputPostProcess( plan, uberAttributes );
 		plan.OutputEffects = effects;
+		if ( over == 0 && MobileRendering.Enabled && FillsOutput() ) Gpu?.DiscardTarget();
 		if ( effects != UberPostEffect.None )
 		{
 			effects |= UberPostEffect.Output;

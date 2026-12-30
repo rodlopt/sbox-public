@@ -1,3 +1,4 @@
+using static Sandbox.Diagnostics.PerformanceStats;
 using static Facepunch.XR.OpenXR;
 using GpuDevice = Borealis.Vulkan.Device;
 
@@ -31,7 +32,14 @@ internal sealed unsafe partial class XRSession : IDisposable
 	public uint EyeHeight { get; private set; }
 
 	/// <summary>
-	/// The swap chain image format (a VkFormat), and its images (VkImages): one eye's size by two wide.
+	/// How much larger than the headset asks for an eye can be drawn, and how much of a swap chain image that is.
+	/// </summary>
+	public float LargestScale { get; private set; } = 1;
+	public uint ImageWidth { get; private set; }
+	public uint ImageHeight { get; private set; }
+
+	/// <summary>
+	/// The swap chain image format (a VkFormat), and its images (VkImages): <see cref="ImageWidth"/> by two wide.
 	/// </summary>
 	public long Format { get; private set; }
 	public ulong[] Images { get; private set; }
@@ -51,7 +59,7 @@ internal sealed unsafe partial class XRSession : IDisposable
 	/// </summary>
 	public XrView[] Views { get; } = [XrView.Untracked, XrView.Untracked];
 
-	readonly XrView[] locatedViews = [new XrView(), new XrView()];
+	readonly XrView[] locatedViews = [new XrView(), new XrView()], gameViews = [new XrView(), new XrView()];
 	readonly XrCompositionLayerProjectionView[] projectionViews = [new(), new()];
 
 	/// <summary>
@@ -61,9 +69,26 @@ internal sealed unsafe partial class XRSession : IDisposable
 	public long DisplayPeriod { get; private set; }
 
 	/// <summary>
+	/// A frame the runtime was waited for, which hasn't begun: when it will be seen and whether the runtime wants a picture.
+	/// </summary>
+	readonly record struct Turn( long DisplayTime, bool Wanted );
+
+	Turn? waited, handedOver;
+
+	/// <summary>
+	/// When the frame the game runs will be seen: the one that was waited for, else the last one that began.
+	/// </summary>
+	long GameTime => waited?.DisplayTime ?? displayTime;
+
+	/// <summary>
 	/// <see cref="DisplayTime"/> of the last frame if it had a picture, else 0.
 	/// </summary>
 	public long ShownTime { get; private set; }
+
+	/// <summary>
+	/// Milliseconds the last frame waited for the headset to be done with an older picture, which its GPU can take a while for.
+	/// </summary>
+	public double ImageWait { get; private set; }
 
 	bool shouldRender;
 	long displayTime;
@@ -79,11 +104,12 @@ internal sealed unsafe partial class XRSession : IDisposable
 
 	/// <summary>
 	/// Make a session on <paramref name="device"/>, with the first of <paramref name="formats"/> (VkFormats) the runtime has
-	/// for its swap chain. Null, with the reason logged, when that can't be done.
+	/// for its swap chain. <paramref name="largestScale"/> is how much larger than the headset asks for its eyes may be drawn.
+	/// Null, with the reason logged, when that can't be done.
 	/// </summary>
-	public static XRSession Create( XRInstance instance, GpuDevice device, long[] formats )
+	public static XRSession Create( XRInstance instance, GpuDevice device, long[] formats, float largestScale = 1 )
 	{
-		var session = new XRSession( instance, device );
+		var session = new XRSession( instance, device ) { LargestScale = largestScale };
 
 		if ( !session.Initialize( formats ) )
 		{
@@ -120,6 +146,11 @@ internal sealed unsafe partial class XRSession : IDisposable
 
 		EyeWidth = eyes[0].recommendedImageRectWidth;
 		EyeHeight = eyes[0].recommendedImageRectHeight;
+
+		// No larger than the headset takes
+		LargestScale = MathF.Max( MathF.Min( LargestScale, MathF.Min( (float)eyes[0].maxImageRectWidth / EyeWidth, (float)eyes[0].maxImageRectHeight / EyeHeight ) ), 1 );
+		ImageWidth = Math.Max( EyeWidth, (uint)(EyeWidth * LargestScale) & ~7u );
+		ImageHeight = Math.Max( EyeHeight, (uint)(EyeHeight * LargestScale) & ~7u );
 
 		var native = device.Native;
 		var created = OnQueue( () =>
@@ -191,8 +222,8 @@ internal sealed unsafe partial class XRSession : IDisposable
 				usageFlags = XrConstants.SwapchainUsageColorAttachment | XrConstants.SwapchainUsageTransferDst,
 				format = Format,
 				sampleCount = 1,
-				width = EyeWidth * 2,
-				height = EyeHeight,
+				width = ImageWidth * 2,
+				height = ImageHeight,
 				faceCount = 1,
 				arraySize = 1,
 				mipCount = 1,
@@ -268,12 +299,15 @@ internal sealed unsafe partial class XRSession : IDisposable
 			if ( buffer.type != XrStructureType.EventDataSessionStateChanged )
 				continue;
 
+			// The state decides whether a frame that's being drawn on the render thread begins and ends
+			Sandbox.BorealisVulkanRenderBackend.JoinRenderThread();
 			State = ((XrEventDataSessionStateChanged*)&buffer)->state;
 			XrLog.Trace( $"Session state changed to {State}" );
 
 			switch ( State )
 			{
 				case XrSessionState.Ready:
+					(waited, handedOver) = (null, null);
 					OnQueue( () =>
 					{
 						var info = new XrSessionBeginInfo { primaryViewConfigurationType = XrConstants.ViewConfigurationTypePrimaryStereo };
@@ -282,6 +316,7 @@ internal sealed unsafe partial class XRSession : IDisposable
 					break;
 
 				case XrSessionState.Stopping:
+					(waited, handedOver) = (null, null);
 					OnQueue( () => xrEndSession( handle ), "Failed to end the session" );
 					break;
 
@@ -293,12 +328,16 @@ internal sealed unsafe partial class XRSession : IDisposable
 	}
 
 	/// <summary>
-	/// Wait for the headset's turn, then begin the frame and find where the eyes are. False when there's no frame to draw:
-	/// the session isn't running, or a call failed.
+	/// Wait for the headset's turn, so the game runs right before its frame is drawn and with the controllers as they'll be when
+	/// it's seen. Another thread can still draw the frame before it, but has to have been given that one
+	/// (<see cref="HandOverFrame"/>): this waits for it to begin. <see cref="BeginFrame"/> waits itself without this.
 	/// </summary>
-	public bool BeginFrame()
+	public bool WaitFrame()
 	{
-		if ( FrameOpen || !IsRunning )
+		if ( waited is not null )
+			return true;
+
+		if ( !IsRunning )
 			return false;
 
 		var frameState = new XrFrameState();
@@ -308,8 +347,71 @@ internal sealed unsafe partial class XRSession : IDisposable
 		if ( !Check( xrWaitFrame( handle, &waitInfo, &frameState ), "Failed to wait for the frame" ) )
 			return false;
 
-		displayTime = frameState.predictedDisplayTime;
+		waited = new( frameState.predictedDisplayTime, frameState.shouldRender != 0 );
 		DisplayPeriod = frameState.predictedDisplayPeriod;
+		SyncActions();
+		return true;
+	}
+
+	/// <summary>
+	/// Whether the thread that draws has a frame to begin.
+	/// </summary>
+	public bool HasFrame => handedOver is not null;
+
+	/// <summary>
+	/// The frame that was waited for is the next one to begin, on whichever thread draws it, and the next can be waited for.
+	/// </summary>
+	public void HandOverFrame() => (handedOver, waited) = (waited, null);
+
+	/// <summary>
+	/// Where the eyes will be when the frame that was waited for is seen. It's found again when that begins, a bit better.
+	/// </summary>
+	public bool TryLocateGameEyes( out XrView left, out XrView right )
+	{
+		(left, right) = (default, default);
+		if ( waited is not { } turn || !TryLocate( turn.DisplayTime, gameViews, out var tracked ) || !tracked )
+			return false;
+
+		(left, right) = (gameViews[0], gameViews[1]);
+		return true;
+	}
+
+	bool TryLocate( long time, XrView[] views, out bool tracked )
+	{
+		var viewState = new XrViewState();
+		var locateInfo = new XrViewLocateInfo { displayTime = time, space = appSpace };
+		uint count = 0;
+		XrResult located;
+
+		fixed ( XrView* p = views )
+			located = xrLocateViews( handle, &locateInfo, &viewState, 2, &count, p );
+
+		const ulong trackedFlags = XrConstants.ViewStatePositionValid | XrConstants.ViewStateOrientationValid;
+		tracked = (viewState.viewStateFlags & trackedFlags) == trackedFlags;
+		return Check( located, "Failed to locate the eyes" ) && count == 2;
+	}
+
+	/// <summary>
+	/// Begin the frame, after waiting for the headset's turn if that wasn't done yet, and find where the eyes are. False when
+	/// there's no frame to draw: the session isn't running, or a call failed.
+	/// </summary>
+	public bool BeginFrame()
+	{
+		if ( FrameOpen || !IsRunning )
+			return false;
+
+		if ( handedOver is null )
+		{
+			if ( !WaitFrame() )
+				return false;
+
+			HandOverFrame();
+		}
+
+		var turn = handedOver.Value;
+		handedOver = null;
+		displayTime = turn.DisplayTime;
+		ImageWait = 0;
 
 		if ( !OnQueue( () =>
 		{
@@ -318,15 +420,7 @@ internal sealed unsafe partial class XRSession : IDisposable
 		}, "Failed to begin the frame" ) )
 			return false;
 
-		var viewState = new XrViewState();
-		var locateInfo = new XrViewLocateInfo { displayTime = displayTime, space = appSpace };
-		uint count = 0;
-		XrResult located;
-
-		fixed ( XrView* p = locatedViews )
-			located = xrLocateViews( handle, &locateInfo, &viewState, 2, &count, p );
-
-		if ( !Check( located, "Failed to locate the eyes" ) || count != 2 )
+		if ( !TryLocate( displayTime, locatedViews, out var tracked ) )
 		{
 			// The frame has begun, so it has to end, with nothing shown
 			Submit( false );
@@ -335,9 +429,6 @@ internal sealed unsafe partial class XRSession : IDisposable
 
 		// The poses are undefined while the eyes aren't tracked (the headset lost tracking): the last tracked views are kept,
 		// and the frame isn't drawn
-		const ulong trackedFlags = XrConstants.ViewStatePositionValid | XrConstants.ViewStateOrientationValid;
-		var tracked = (viewState.viewStateFlags & trackedFlags) == trackedFlags;
-
 		if ( tracked )
 		{
 			for ( int eye = 0; eye < 2; eye++ )
@@ -348,9 +439,8 @@ internal sealed unsafe partial class XRSession : IDisposable
 			}
 		}
 
-		shouldRender = frameState.shouldRender != 0 && tracked;
+		shouldRender = turn.Wanted && tracked;
 		FrameOpen = true;
-		SyncActions();
 		return true;
 	}
 
@@ -379,7 +469,10 @@ internal sealed unsafe partial class XRSession : IDisposable
 		imageAcquired = true;
 
 		var waitInfo = new XrSwapchainImageWaitInfo { timeout = XrConstants.InfiniteDuration };
-		if ( !Check( xrWaitSwapchainImage( swapchain, &waitInfo ), "Failed to wait for the swap chain image" ) )
+		var start = System.Diagnostics.Stopwatch.GetTimestamp();
+		var ready = Check( xrWaitSwapchainImage( swapchain, &waitInfo ), "Failed to wait for the swap chain image" );
+		ImageWait = System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
+		if ( !ready )
 			return false;
 
 		imageReady = true;

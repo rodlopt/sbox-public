@@ -147,6 +147,9 @@ partial class StandaloneExporter
 			list.Append( file.Name ).Append( '\t' ).Append( path ).Append( '\n' );
 		}
 
+		var (splash, picture) = DrawAndroidSplash( workspace );
+		if ( picture is not null ) list.Append( "ui/loading_screen.png\t" ).Append( picture ).Append( '\n' );
+
 		var files = Path.Combine( workspace, "files.txt" );
 		File.WriteAllText( files, list.ToString() );
 
@@ -161,7 +164,7 @@ partial class StandaloneExporter
 			arguments.AddRange( ["-content", content] );
 
 		// The shaders for headsets go in the place of any other
-		arguments.AddRange( ["-files", files, "-replace", mobileShaders, "-keep", Path.Combine( project, "Content.txt" )] );
+		arguments.AddRange( ["-files", files, "-replace", mobileShaders, "-keep", Path.Combine( project, "Content.txt" ), "-splash", splash] );
 
 		if ( !string.IsNullOrEmpty( _exportConfig.TargetIcon ) )
 		{
@@ -179,6 +182,34 @@ partial class StandaloneExporter
 		}
 
 		await RunAndroidTool( "The content couldn't be packed", dotnet, workspace, arguments );
+	}
+
+	/// <summary>
+	/// What the headset shows from when the app is opened until it can draw its loading screen: the startup image, or the game's
+	/// name. Returns the files of it, and of the startup image if there is one.
+	/// </summary>
+	private (string Splash, string Picture) DrawAndroidSplash( string workspace )
+	{
+		if ( Project.Config.GetMetaOrDefault( "LoadingScene", "" ) is { Length: > 0 } loading && loading == Project.Config.GetMetaOrDefault( "StartupScene", "" ) )
+			AddAndroidIssue( $"The Loading Scene is the scene the game starts with, {loading}, so the game's name is shown while it loads. Choose a small one for it" );
+
+		var splash = Path.Combine( workspace, "splash.png" );
+		if ( !string.IsNullOrEmpty( _exportConfig.StartupImage ) )
+		{
+			using var image = LoadStartupImage( _exportConfig.StartupImage );
+			var size = Math.Min( 1, 1280f / Math.Max( image.Width, image.Height ) );
+			using var small = image.Resize( Math.Max( 1, (int)(image.Width * size) ), Math.Max( 1, (int)(image.Height * size) ) );
+			File.WriteAllBytes( splash, small.ToPng() );
+			return (splash, splash);
+		}
+
+		var title = string.IsNullOrWhiteSpace( Project.Config.Title ) ? Project.Config.Ident : Project.Config.Title;
+		using var bitmap = new Bitmap( 1024, 512 );
+		bitmap.Clear( Color.Transparent );
+		bitmap.DrawText( new TextRendering.Scope( title, Color.White, 84, "Inter", 700 ), new Rect( 32, 32, 960, 288 ), TextFlag.CenterBottom | TextFlag.WordWrap );
+		bitmap.DrawText( new TextRendering.Scope( "Loading", new Color( 0.6f, 0.64f, 0.72f ), 42, "Inter", 400 ), new Rect( 32, 344, 960, 80 ), TextFlag.CenterTop );
+		File.WriteAllBytes( splash, bitmap.ToPng() );
+		return (splash, null);
 	}
 
 	/// <summary>

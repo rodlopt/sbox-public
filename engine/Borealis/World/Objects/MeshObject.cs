@@ -413,7 +413,7 @@ public sealed class MeshObject : RenderObject
 		if ( posed != matrices.Length > 0 ) DrawChanged();
 	}
 
-	static bool SameMatrix( in Matrix3x4 a, in Matrix3x4 b ) => MemoryMarshal.AsBytes( new ReadOnlySpan<Matrix3x4>( in a ) ).SequenceEqual( MemoryMarshal.AsBytes( new ReadOnlySpan<Matrix3x4>( in b ) ) );
+	internal static bool SameMatrix( in Matrix3x4 a, in Matrix3x4 b ) => MemoryMarshal.AsBytes( new ReadOnlySpan<Matrix3x4>( in a ) ).SequenceEqual( MemoryMarshal.AsBytes( new ReadOnlySpan<Matrix3x4>( in b ) ) );
 
 	// The pose being written (PoseBoneMatrices), drawn once it's taken (TakePose); and whether one was written since
 	Matrix3x4[] poseWritten = [];
@@ -456,6 +456,7 @@ public sealed class MeshObject : RenderObject
 	/// </summary>
 	void Posed()
 	{
+		PoseVersion++;
 		if ( !IsStatic ) ShadowChanged();
 	}
 
@@ -546,6 +547,26 @@ public sealed class MeshObject : RenderObject
 	/// </summary>
 	internal int DrawnLod;
 	internal int SkinGeneration = -1;
+
+	/// <summary>
+	/// Counts its changes of pose and shape (<see cref="Posed"/>).
+	/// </summary>
+	internal int PoseVersion { get; private set; }
+
+	/// <summary>
+	/// Where a model mesh was last skinned to, and the frame, pose and transform it was skinned with, for the frame's later
+	/// renders to draw again (<see cref="GpuDevice.SharedSkinningFrame"/>).
+	/// </summary>
+	internal struct SkinnedMesh
+	{
+		public long Frame;
+		public RenderMesh Mesh;
+		public int Pose;
+		public int VertexCacheOffset;
+		public Matrix3x4 Transform;
+	}
+
+	internal SkinnedMesh[] Skinned = [];
 
 	/// <summary>
 	/// The LOD nearest <paramref name="preferred"/>, coarser first, whose every mesh has a slot in <see cref="SkinSlots"/>, or -1

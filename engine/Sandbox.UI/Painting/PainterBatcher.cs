@@ -196,7 +196,54 @@ internal partial class PainterBatcher
 			: _transformTable.Add( mat, new UICssBoxBatched.TransformInstance { Mat = mat } );
 	}
 
+	/// <summary>
+	/// Whether plain boxes and letters are draws of their own, for a GPU that the whole shader takes far longer
+	/// (Launcher/BorealisAndroid/Shaders). The shader for PCs has no D_SIMPLE_BOX.
+	/// </summary>
+	internal static bool SeparatesSimple { get; set; }
+
+	/// <summary>
+	/// The D_SIMPLE_BOX that can draw an instance.
+	/// </summary>
+	int SimpleOf( in UICssBoxBatched.BoxInstance box )
+	{
+		if ( box.ShapeIndex >= 0 || box.InverseScissorIndex >= 0 ) return 0;
+		if ( (box.Flags & (1u << 14)) != 0 )
+		{
+			// Neither a gradient, nor an outline, a blur or a line with a style
+			ref readonly var text = ref _textTable.AsSpan()[box.TextureIndex];
+			if ( text.TextureIndex < 0 || text.BorderRadiusV.x > 0.05f ) return 0;
+			if ( text.Mode == 5 ? text.BorderRadius.w != 0 : text.BackgroundRect.w > 0 || (text.BorderImageMode & 1) != 0 ) return 0;
+		}
+		else if ( box.TextureIndex < 0 || box.Mode != 0 || box.BorderImageMode != 0 || box.BorderStyle != 0 || box.BackgroundClip != 0 ) return 0;
+
+		return box.ScissorIndex >= 0 ? 2 : 1;
+	}
+
 	void Draw( int offset, int count )
+	{
+		if ( !SeparatesSimple )
+		{
+			Draw( offset, count, 0 );
+			return;
+		}
+
+		var boxes = _boxTable.AsSpan().Slice( offset, count );
+		for ( int i = 0; i < count; )
+		{
+			var (first, simple) = (i, SimpleOf( boxes[i] ));
+			while ( ++i < count )
+			{
+				var other = SimpleOf( boxes[i] );
+				if ( (other == 0) != (simple == 0) ) break;
+				simple = Math.Max( simple, other );
+			}
+
+			Draw( offset + first, i - first, simple );
+		}
+	}
+
+	void Draw( int offset, int count, int simple )
 	{
 		if ( !UIHost.GraphicsAvailable() ) return;
 
@@ -215,6 +262,7 @@ internal partial class PainterBatcher
 		attributes.Set( "InstanceOffset", offset );
 		attributes.SetCombo( "D_BLENDMODE", (int)_blendMode );
 		attributes.SetCombo( "D_WORLDPANEL", target.WorldPanelCombo );
+		if ( SeparatesSimple ) attributes.SetCombo( "D_SIMPLE_BOX", simple );
 
 		// Screen-space boxes sit at the near plane, in front of whatever depth is bound: a test that always passes, but one that
 		// made a HUD painted over a multisampled frame resolve its depth for it every frame

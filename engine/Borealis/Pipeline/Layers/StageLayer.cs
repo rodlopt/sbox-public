@@ -237,6 +237,9 @@ internal sealed class OutputFlipLayer : RenderLayer
 			Samples = into.Samples,
 		} );
 
+		// Nothing under it to read back into the tiles
+		if ( FrameRecorder.WholePasses && to == new RectInt( 0, 0, into.Width, into.Height ) ) rc.Clear( Color.Black, clearDepth: false );
+
 		// Across the viewport the draw's UV goes 0 to 1: scaled and offset onto the source's rectangle, from its far edge
 		// backwards where mirrored
 		var (width, height) = ((float)source.Width, (float)source.Height);

@@ -1551,6 +1551,12 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 	}
 
 	/// <summary>
+	/// Whether an opaque layer draws the depth of its cutouts before its colour when there was no depth prepass. Hair and fur are
+	/// layers of cutouts, and each of them would be lit in every pixel.
+	/// </summary>
+	internal static bool CutoutsDepthFirst { get; set; }
+
+	/// <summary>
 	/// Draw items of <paramref name="list"/>'s runs; <paramref name="left"/>: draws the device's GPU-driven path took from the
 	/// opaque list and gave back.
 	/// </summary>
@@ -1561,17 +1567,37 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		if ( list != MeshRuns.Opaque ) context.CutoutsDepthDrawnFirst = false;
 		try
 		{
+			if ( list == MeshRuns.Opaque && CutoutsDepthFirst && layer.CutoutsDepthDrawnFirst && !cutouts && context.CanDrawDepthAlone )
+			{
+				// What's solid hides the cutouts on its other side
+				if ( !DrawItemsOf( context, view, runs, items, layer, ref stats, list, left, ItemParts.Solid ) ) return;
+				context.DepthAlone = true;
+				DrawItemsOf( context, view, runs, items, layer, ref stats, list, left, ItemParts.Cutouts );
+				context.DepthAlone = false;
+				context.CutoutsDepthDrawnFirst = true;
+				DrawItemsOf( context, view, runs, items, layer, ref stats, list, left, ItemParts.Cutouts );
+				return;
+			}
+
 			DrawItemsOf( context, view, runs, items, layer, ref stats, list, left );
 		}
 		finally
 		{
 			context.CutoutsDepthDrawnFirst = cutouts;
+			context.DepthAlone = false;
 		}
 	}
 
-	void DrawItemsOf( GpuContext context, ViewPass view, ReadOnlySpan<Run> runs, ReadOnlySpan<DrawItem> items, MeshLayer layer, ref RenderStats stats, MeshRuns list, bool left )
+	enum ItemParts { All, Solid, Cutouts }
+
+	/// <summary>
+	/// Returns whether <paramref name="parts"/> left out cutouts.
+	/// </summary>
+	bool DrawItemsOf( GpuContext context, ViewPass view, ReadOnlySpan<Run> runs, ReadOnlySpan<DrawItem> items, MeshLayer layer, ref RenderStats stats, MeshRuns list, bool left, ItemParts parts = ItemParts.All )
 	{
+		var leftOut = false;
 		var depth = layer.Depth;
+		var alone = context.DepthAlone;
 		var mode = layer.ShaderMode;
 		var shadow = layer.LayerType == MeshLayerType.Shadow;
 		var translucentLayer = layer.LayerType == MeshLayerType.Translucent;
@@ -1593,7 +1619,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		DrawCallbacks open = null;
 
 		// Items before stretchEnd have already been offered to the GPU. Draw any it rejected in order.
-		var stretches = !left && CallbackStretchesGpuDriven( context );
+		var stretches = !left && parts == ItemParts.All && CallbackStretchesGpuDriven( context );
 		var skinnedGpuDriven = stretches && RenderHost.Current?.Device is { DrawsSkinnedGpuDriven: true };
 		var stretchEnd = -1;
 
@@ -1602,6 +1628,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			var item = items[i];
 			ref readonly var run = ref runs[item.Run];
 			if ( culledOnly && run.CullDraw < 0 ) continue;
+			if ( parts == ItemParts.Cutouts && (run.Custom is not null || run.Callbacks is not null) ) continue;
 			if ( context.Census ) context.CensusNote = CensusNote( run, list, left );
 
 			// Close the previous object's callbacks before opening the next (CRenderBatchList::DrawCurrentPrimitives).
@@ -1666,7 +1693,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			}
 
 			// Copy on the first reader per layer (MakeFrameBufferCopy).
-			if ( run.ReadsFrameBuffer && !depth ) context.CopyFrameBuffer();
+			if ( run.ReadsFrameBuffer && !depth && !alone ) context.CopyFrameBuffer();
 
 			// An object's stretch of draws with callbacks: one GPU-driven call, in order, between its before- and after-work
 			if ( stretches && i >= stretchEnd && run.Callbacks is { Counts: false } && DrawsGpuDriven( run, skinnedGpuDriven, shadow ) )
@@ -1696,6 +1723,15 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			var material = MaterialFor( run.Override, run.OverrideBlends, draw, depth, layer.ForceDepthFastPath, out var stripPixelShader );
 
 			if ( depth && material is { DrawsNoDepth: true } ) continue;
+			if ( parts != ItemParts.All )
+			{
+				var cutout = run.Callbacks is null && material is { DrawsDepthAlone: true };
+				if ( cutout != (parts == ItemParts.Cutouts) )
+				{
+					leftOut |= cutout;
+					continue;
+				}
+			}
 
 			var probe = depth || run.Probe is null || !RenderMesh.ReadsLightProbe( draw, material ) ? null : run.Probe;
 			context.SetObjectAttributes( run.Attributes, draw.Lightmapped ? (depth ? null : run.Lightmap) : probe );
@@ -1741,7 +1777,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 				continue;
 			}
 
-			if ( depth )
+			if ( depth || alone )
 			{
 				stats.DepthDraws++;
 				continue;
@@ -1760,6 +1796,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		if ( twoSided ) context.TwoSided = false;
 		if ( vertexAnimation != 0 ) context.SetCombo( CsVertexAnimation, 0 );
 		context.SetObjectAttributes( null );
+		return leftOut;
 	}
 
 	// Available run lists on this recording thread; a nested view borrows a different list.

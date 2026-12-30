@@ -16,6 +16,7 @@ internal static class HalfPrecision
 	const int OpFNegate = 127, OpFAdd = 129, OpFSub = 131, OpFMul = 133, OpFDiv = 136, OpVectorTimesScalar = 142, OpDot = 148;
 	const int OpSelect = 169, OpPhi = 245, OpFunction = 54;
 	const int RelaxedPrecision = 0, BuiltIn = 11, StorageOutput = 3;
+	const int SmoothStep = 49, Normalize = 69;
 
 	/// <summary>
 	/// The largest a half may have to hold, well below its own 65504 so that what's made of it on the way fits too.
@@ -137,7 +138,7 @@ internal static class HalfPrecision
 		var marks = new List<uint>();
 		for ( int i = body; i < words.Length; i += Count( words, i ) )
 		{
-			if ( Result( words, i, types ) is not (var id and > 0) || exact[id] || !ranges[id].Fits || ranges[id].IsNone || Op( words[i] ) == OpLoad ) continue;
+			if ( Result( words, i, types ) is not (var id and > 0) || exact[id] || !ranges[id].Fits || ranges[id].IsNone || Op( words[i] ) == OpLoad || !Takes( words, i, ranges, types, typeOf ) ) continue;
 			marks.AddRange( [3 << 16 | OpDecorate, (uint)id, RelaxedPrecision] );
 		}
 
@@ -183,6 +184,9 @@ internal static class HalfPrecision
 			case OpCompositeInsert: return Of( 0 ).With( Of( 1 ) );
 			case OpSelect: return Of( 1 ).With( Of( 2 ) );
 			case 89 or 90 or 97 or 98: return new( 0, 1 );
+
+			// One texel by its number is often data, a position for one
+			case OpImageFetch: return Range.Unknown;
 			case >= OpSampleImplicit and <= OpImageGather: return new( -LargestTexel, LargestTexel );
 			case >= 207 and <= 215: return Of( 0 ) is { IsNone: false } from ? from + -from : Range.None;
 			case OpFNegate: return Waits( at + 3, at + 4 ) ? Range.None : -Of( 0 );
@@ -224,12 +228,33 @@ internal static class HalfPrecision
 			case 46:                                                                                    // FMix
 				var by = Arg( 2 );
 				return by is { Low: >= 0, High: <= 1 } ? first.With( Arg( 1 ) ) : first + (Arg( 1 ) + -first) * by;
-			case 48 or 49: return new( 0, 1 );                                                          // Step, SmoothStep
-			case 69: return new( -1, 1 );                                                               // Normalize
+			case 48 or SmoothStep: return new( 0, 1 );                                                  // Step
+			case Normalize: return new( -1, 1 );
 			case 71:                                                                                    // Reflect
 				return first is { Low: >= -1.01f, High: <= 1.01f } && Arg( 1 ) is { Low: >= -1.01f, High: <= 1.01f } ? new( -1.01f, 1.01f ) : Range.Unknown;
 			default: return Range.Unknown;
 		}
+	}
+
+	/// <summary>
+	/// Whether an instruction can do with halves of what it's made from, which a GPU may shorten before it starts: what comes out
+	/// of a frac or a clamp is small whatever goes in, but the frac of more than a half can hold isn't a number, and draws black.
+	/// </summary>
+	static bool Takes( uint[] words, int at, Range[] ranges, int[] types, uint[] typeOf )
+	{
+		var op = Op( words[at] );
+		if ( op is >= OpSampleImplicit and <= 98 ) return true;
+
+		// What these divide by inside can be too small for a half
+		if ( op == OpExtInst && words[at + 4] is Normalize or SmoothStep ) return false;
+
+		// Words that aren't ids at the end of some do no harm: at worst it's left as it was
+		for ( int i = at + (op == OpExtInst ? 5 : 3), end = at + Count( words, at ); i < end; i++ )
+		{
+			if ( words[i] < ranges.Length && typeOf[words[i]] is > 0 and var type && types[type] > 0 && !ranges[words[i]].Fits ) return false;
+		}
+
+		return true;
 	}
 
 	/// <summary>
@@ -261,8 +286,8 @@ internal static class HalfPrecision
 				else if ( !Divides( ranges[words[at + 4]] ) ) All( at + 4, at + 5 );
 				break;
 			case OpExtInst when words[at + 3] == glsl:
-				// Raising to a power, a logarithm and one over a root make more of an error, the rest don't
-				var steep = words[at + 4] is 28 or 30 || words[at + 4] == 32 && !Divides( ranges[words[at + 5]] ) || words[at + 4] == 26 && !(ranges[words[at + 6]].High <= 8);
+				// Raising to a power, a logarithm, one over a root and a step between edges close together make more of an error, the rest don't
+				var steep = words[at + 4] is 28 or 30 or SmoothStep || words[at + 4] == 32 && !Divides( ranges[words[at + 5]] ) || words[at + 4] == 26 && !(ranges[words[at + 6]].High <= 8);
 				if ( exactResult || steep ) All( at + 5, end );
 				break;
 			case OpPhi: if ( exactResult ) All( at + 3, end, 2 ); break;

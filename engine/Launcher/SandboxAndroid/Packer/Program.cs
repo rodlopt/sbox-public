@@ -10,7 +10,7 @@ using Borealis.Backend.Meshlets;
 using Borealis.Source2.Models;
 using Borealis.Source2.Resources;
 
-// AndroidPacker game-folder output-folder -project file -code folder [-icon file] [-content folder]... [-files list]... [-replace folder]... [-keep file]... root...
+// AndroidPacker game-folder output-folder -project file -code folder [-icon file] [-splash file] [-content folder]... [-files list]... [-replace folder]... [-keep file]... root...
 //
 // Copies what the engine always needs, the roots (paths like scenes/minimal.scene) and everything they name, to
 // output/core and output/game. Paths there are lower case, since Android's are case sensitive. Models get simpler levels to
@@ -18,6 +18,7 @@ using Borealis.Source2.Resources;
 //   -project  the game's .sbproj, which goes with it, as do ProjectSettings and Localization beside it. Its scenes are roots
 //   -code     a folder of the game's assemblies, which go to output/code
 //   -icon     a square .png for the app, or none for s&box's
+//   -splash   a .png to show while the app opens, or none for its icon
 //   -content  a folder of a game's or an addon's compiled content
 //   -files    a list of the game's files, all of which are packed: a line each, with its path, a tab and where it is
 //   -replace  a folder like core, whose files go in the place of the engine's, for shaders made for phones
@@ -26,7 +27,7 @@ using Borealis.Source2.Resources;
 
 if ( args.Length < 3 )
 {
-	Console.Error.WriteLine( "AndroidPacker game-folder output-folder -project file -code folder [-icon file] [-content folder]... [-files list]... [-replace folder]... [-keep file]... root..." );
+	Console.Error.WriteLine( "AndroidPacker game-folder output-folder -project file -code folder [-icon file] [-splash file] [-content folder]... [-files list]... [-replace folder]... [-keep file]... root..." );
 	return 1;
 }
 
@@ -35,7 +36,7 @@ var core = Path.Combine( game, "core" );
 var files = new Dictionary<string, (string Source, string Target)>();
 var roots = new List<string>();
 
-string project = null, code = null, icon = null;
+string project = null, code = null, icon = null, splash = null;
 var all = new List<string>();
 
 void Mount( string folder, string target, string prefix = "", bool every = false )
@@ -64,6 +65,7 @@ for ( var i = 2; i < args.Length; i++ )
 	else if ( args[i] == "-project" ) project = Path.GetFullPath( args[++i] );
 	else if ( args[i] == "-code" ) code = Path.GetFullPath( args[++i] );
 	else if ( args[i] == "-icon" ) icon = Path.GetFullPath( args[++i] );
+	else if ( args[i] == "-splash" ) splash = Path.GetFullPath( args[++i] );
 	else if ( args[i] == "-replace" ) Mount( args[++i], "core" );
 	else if ( args[i] == "-keep" ) roots.AddRange( File.ReadLines( args[++i] ).Select( x => x.Trim() ).Where( x => x.Length > 0 && !x.StartsWith( '#' ) ) );
 	else roots.Add( args[i] );
@@ -84,7 +86,7 @@ foreach ( var folder in new[] { "ProjectSettings", "Localization" } )
 
 if ( settings.TryGetProperty( "Metadata", out var metadata ) )
 {
-	foreach ( var name in new[] { "StartupScene", "SystemScene" } )
+	foreach ( var name in new[] { "StartupScene", "SystemScene", "LoadingScene" } )
 		if ( metadata.TryGetProperty( name, out var scene ) && scene.GetString() is { Length: > 0 } path ) roots.Add( path );
 }
 
@@ -130,12 +132,26 @@ static bool IsSource( string path ) => path.EndsWith( "_d" ) || Path.GetExtensio
 foreach ( var path in all.Where( x => !blocked.Any( y => y.IsMatch( x ) ) ) )
 	if ( packed.TryAdd( path, "the game's" ) ) waiting.Enqueue( path );
 
+// What the game brings itself, compiled
+var assets = Path.Combine( Path.GetDirectoryName( project ), "Assets" ) + Path.DirectorySeparatorChar;
+var own = files.Where( x => x.Key.EndsWith( "_c" ) && Path.GetFullPath( x.Value.Source ).StartsWith( assets, StringComparison.OrdinalIgnoreCase ) ).Select( x => x.Key ).ToArray();
+
 // Its code asks for files by name too. Strings are UTF-16 and start anywhere, and those of attributes are UTF-8
 foreach ( var assembly in Directory.EnumerateFiles( code, "*.dll" ) )
 {
 	var data = File.ReadAllBytes( assembly );
 	foreach ( var text in new[] { Encoding.Unicode.GetString( data ), Encoding.Unicode.GetString( data.AsSpan( 1 ) ), Encoding.Latin1.GetString( data ) } )
 		foreach ( Match match in Named().Matches( text ) ) Add( match.Value, Path.GetFileName( assembly ) );
+
+	// It can put a name together as well, as in $"materials/{color}.vmat": all that starts like that is packed
+	foreach ( var text in new[] { Encoding.Unicode.GetString( data ), Encoding.Unicode.GetString( data.AsSpan( 1 ) ) } )
+	{
+		foreach ( Match match in Started().Matches( text ) )
+		{
+			var start = match.Value.Replace( '\\', '/' ).ToLowerInvariant();
+			foreach ( var path in own.Where( x => x.StartsWith( start ) ) ) Add( path, $"{Path.GetFileName( assembly )}, which names {start}" );
+		}
+	}
 }
 
 var missing = false;
@@ -269,7 +285,9 @@ void WriteGame()
 	// Android reads these as code of its own
 	title = SecurityElement.Escape( title ).Replace( "\\", "\\\\" ).Replace( "&apos;", "\\'" ).Replace( "&quot;", "\\\"" );
 	Write( Path.Combine( output, "res", "values", "strings.xml" ), Encoding.UTF8.GetBytes( $"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n\t<string name=\"app_name\" formatted=\"false\" translatable=\"false\">{title}</string>\n</resources>\n" ) );
-	Write( Path.Combine( output, "res", "mipmap-xxxhdpi", "icon.png" ), File.ReadAllBytes( icon ?? Path.Combine( AppContext.BaseDirectory, "icon.png" ) ) );
+	icon ??= Path.Combine( AppContext.BaseDirectory, "icon.png" );
+	Write( Path.Combine( output, "res", "mipmap-xxxhdpi", "icon.png" ), File.ReadAllBytes( icon ) );
+	Write( Path.Combine( output, "vr_splash.png" ), File.ReadAllBytes( splash ?? icon ) );
 }
 
 static string[] ReferencesOf( string assembly )
@@ -287,4 +305,10 @@ partial class Program
 	// Only plain letters: what's around a string in an assembly can look like any other
 	[GeneratedRegex( @"[a-zA-Z0-9_\-./\\@ ()+]+\.[a-zA-Z0-9_]+" )]
 	private static partial Regex Named();
+
+	/// <summary>
+	/// Text that a file's path can start with, down to one of its folders at the least.
+	/// </summary>
+	[GeneratedRegex( @"[a-zA-Z0-9_]{2}[a-zA-Z0-9_\-./\\@ ()+]*[/\\][a-zA-Z0-9_\-.@ ()+]*" )]
+	private static partial Regex Started();
 }

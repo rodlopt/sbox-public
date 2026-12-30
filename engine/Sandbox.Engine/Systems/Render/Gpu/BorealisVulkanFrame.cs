@@ -400,7 +400,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		}
 
 		var context = (BackendContext)target.Context;
-		var list = context.Lend();
+		var list = context.LendScope( out var scope );
 
 		// In a segment recorded beside others, each starts where the stage uses it; the frame moves it there at the list's start
 		(Texture Engine, BackendTexture Gpu) Borrow( StageSlot slot, GpuTexture gpu, ImageFormat format, bool depth, Borealis.Vulkan.ImageLayout start )
@@ -438,12 +438,12 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		// frame's multisampled colour and depth (depth of field's D_MSAA), and the trace its multisampled normals (D_MSAA_NORMALS)
 		view.Msaa = (color.Gpu ?? normals.Gpu ?? depth.Gpu) is { Samples: > 1 } multisampled ? multisampled.Samples switch { 2 => MultisampleAmount.Multisample2x, 8 => MultisampleAmount.Multisample8x, _ => MultisampleAmount.Multisample4x } : MultisampleAmount.MultisampleNone;
 		view.Viewport = target.Viewport;
-		backend.LendNextBlock( list );
+		backend.LendNextBlock( list, scope );
 		backend.DepthRange = target.MaxZ > target.MinZ ? (target.MinZ, target.MaxZ) : (0, 1);
 		backend.WeightResolves( viewConstants );
 		try
 		{
-			using var scope = Graphics.Scope.CreateOnView( backend, view );
+			using var block = Graphics.Scope.CreateOnView( backend, view );
 			view.Bind();
 			if ( first ) backend.ClearPipelineTextures();
 

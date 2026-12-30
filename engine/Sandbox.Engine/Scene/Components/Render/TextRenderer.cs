@@ -411,6 +411,11 @@ public sealed class TextRenderer : Renderer, Component.ExecuteInEditor, ISpriteR
 
 		private readonly CommandList _commandList = new( "TextRenderer" );
 
+		/// <summary>
+		/// Its texture, on a headset.
+		/// </summary>
+		internal TextBatch.Prepared Prepared;
+
 		private TextRendering.Scope _textScope;
 		public TextRendering.Scope TextScope
 		{
@@ -454,7 +459,7 @@ public sealed class TextRenderer : Renderer, Component.ExecuteInEditor, ISpriteR
 		// break in the render pass, rather than one each
 		internal override void PrepareRunDraw()
 		{
-			if ( _block is { IsEmpty: false } block ) block.Upload();
+			if ( _block is { IsEmpty: false } block && !TextBatch.Draws( this ) ) block.Upload();
 		}
 
 		public void BuildCommandList()
@@ -463,7 +468,10 @@ public sealed class TextRenderer : Renderer, Component.ExecuteInEditor, ISpriteR
 			_block = null;
 
 			if ( string.IsNullOrWhiteSpace( TextScope.Text ) )
+			{
+				if ( Prepared is not null ) TextBatch.Changed( this, null );
 				return;
+			}
 
 			_commandList.Attributes.SetCombo( "D_WORLDPANEL", 1 );
 			_commandList.Attributes.SetCombo( "D_BLENDMODE", BlendMode );
@@ -472,18 +480,22 @@ public sealed class TextRenderer : Renderer, Component.ExecuteInEditor, ISpriteR
 			// its screen), not on the render thread in the first view that draws it
 			var block = TextRendering.GetOrCreateTextBlock( TextScope, TextFlags );
 			if ( block is null ) return;
-			block.PrepareInstances();
+			if ( TextBatch.Enabled ) TextBatch.Changed( this, block );
+			else block.PrepareInstances();
 			_block = block;
 			_commandList.DrawText( block, new Rect( 0 ), TextFlags );
 		}
 
-		public override void RenderSceneObject()
+		/// <summary>
+		/// How the text lies in the object for the view that's being drawn, or false when it's seen from the side of a line.
+		/// </summary>
+		internal bool GetPanelMatrix( Vector3 position, out Matrix worldMat )
 		{
-			var worldMat = PanelMatrix;
+			worldMat = PanelMatrix;
 
 			if ( Billboard != BillboardMode.None )
 			{
-				var forward = Transform.Position - Graphics.CameraPosition;
+				var forward = position - Graphics.CameraPosition;
 				var up = Graphics.CameraRotation.Up;
 
 				if ( Billboard == BillboardMode.YOnly )
@@ -493,10 +505,18 @@ public sealed class TextRenderer : Renderer, Component.ExecuteInEditor, ISpriteR
 				}
 
 				if ( forward.IsNearZeroLength )
-					return;
+					return false;
 
 				worldMat = Matrix.CreateWorld( Vector3.Zero, forward.Normal, up );
 			}
+
+			return true;
+		}
+
+		public override void RenderSceneObject()
+		{
+			if ( !GetPanelMatrix( Transform.Position, out var worldMat ) )
+				return;
 
 			Graphics.Attributes.Set( "WorldMat", worldMat );
 			_commandList.ExecuteOnRenderThread();

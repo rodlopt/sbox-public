@@ -1112,15 +1112,21 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 	/// <summary>
 	/// Don't write depth out to memory after a scope that cleared it and draws colour with it, which a tiled GPU would only do
-	/// for something to read it later. When something does, this turns itself off for the texture: that frame has the wrong
-	/// depth and the next is right.
+	/// for something to read it later. That's learnt from the frames before: when something reads it after all, that frame has
+	/// the wrong depth and the next ones are right.
 	/// </summary>
 	public bool DiscardsDepth { get; set; }
 
 	/// <summary>
+	/// Custom objects and stages draw in the scope open on the frame's targets, where they'd close it and open their own
+	/// (<see cref="Borealis.Backend.ILentScope"/>), and a clear waits for the first draw after it.
+	/// </summary>
+	public bool KeepsScopes { get; set; }
+
+	/// <summary>
 	/// Resolve a multisampled colour as the scope that cleared it ends, and don't write its samples out to memory, which a
-	/// tiled GPU can do inside its tiles. When something needs the samples after that, this turns itself off for the texture:
-	/// that frame is wrong and the next is right.
+	/// tiled GPU can do inside its tiles. Only once nothing needed the samples after that for a few frames, as with
+	/// <see cref="DiscardsDepth"/>.
 	/// </summary>
 	public void ResolveWhileDrawing( GpuTexture color, GpuTexture resolved )
 	{
@@ -5742,6 +5748,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 
 	/// <summary>The vertex cache, or an invalid handle before anything was skinned.</summary>
 	internal BufferHandle VertexCacheBuffer => vertexCacheBuffer;
+
+	/// <summary>A tiled GPU can't skin while it draws, so a headset's second eye and mirrors draw what the first skinned.</summary>
+	internal override long SharedSkinningFrame => KeepsScopes ? (long)Gpu.FrameNumber : -1;
 
 	/// <summary>
 	/// Allocate skinned vertices from this frame's region, borrowing the next slot after waiting if necessary. Return -1 on
