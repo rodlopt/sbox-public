@@ -23,7 +23,8 @@ static unsafe partial class PortableEngine
 		IModel.__N.CModel_GetAnimationGraph2 = &ModelNothing;
 		IModel.__N.CModel_IsTranslucent = &ModelZero;
 		IModel.__N.CModel_IsTranslucentTwoPass = &ModelZero;
-		IModel.__N.CModel_NumFlexControllers = &ModelZero;
+		IModel.__N.CModel_NumFlexControllers = &ModelFlexCount;
+		IModel.__N.CModel_GetFlexControllerName = &ModelFlexName;
 		IModel.__N.CModel_GetVisemeIndex = &ModelNoViseme;
 		IModel.__N.CModel_GetNumWeightlists = &ModelZero;
 		IModel.__N.CModel_HasAnimationDrivenFlexes = &ModelZero;
@@ -160,6 +161,7 @@ static unsafe partial class PortableEngine
 		Mins = mesh.Mins,
 		Maxs = mesh.Maxs,
 		BoneCount = mesh.Bones.Count,
+		Flexes = [.. mesh.Morphs?.Controllers.Select( x => x.Name ) ?? []],
 		Draws = [.. mesh.DrawCalls.Select( x => new PortableDraw
 		{
 			Material = new MaterialSlot( x.Material ),
@@ -199,6 +201,8 @@ static unsafe partial class PortableEngine
 	[UnmanagedCallersOnly] static int ModelIsProcedural( IntPtr self ) => Model( self ).IsProcedural ? 1 : 0;
 	[UnmanagedCallersOnly] static IntPtr ModelNothing( IntPtr self ) => IntPtr.Zero;
 	[UnmanagedCallersOnly] static int ModelZero( IntPtr self ) => 0;
+	[UnmanagedCallersOnly] static int ModelFlexCount( IntPtr self ) => Model( self ).Flexes.Names.Length;
+	[UnmanagedCallersOnly] static InteropData ModelFlexName( IntPtr self, int flex ) => Text.To( Model( self ).Flexes.Names.ElementAtOrDefault( flex ) ?? "" );
 	[UnmanagedCallersOnly] static int ModelNoViseme( IntPtr self, IntPtr name ) => -1;
 	[UnmanagedCallersOnly] static IntPtr ModelKey( IntPtr self, IntPtr name ) => IntPtr.Zero;
 

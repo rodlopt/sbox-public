@@ -183,4 +183,4 @@ now and then how long the GPU takes over each pass and what the CPU does, and er
 
 ## What doesn't work yet
 
-Mouths that move to voices and to sounds which weren't compiled with their shapes, the headset's keyboard, morphs, hitboxes, sequences and animation graphs of the older kind, and shaders that weren't compiled for phones.
+Mouths that move to voices and to sounds which weren't compiled with their shapes, the headset's keyboard, morphs that animations move (games can set them), hitboxes, sequences and animation graphs of the older kind, and shaders that weren't compiled for phones.

@@ -50,7 +50,22 @@ static unsafe partial class PortableEngine
 	[UnmanagedCallersOnly] static void MeshSetVertexRange( IntPtr self, int start, int count ) => EachDraw( self, x => (x.BaseVertex, x.VertexCount) = (start, count) );
 	[UnmanagedCallersOnly] static void MeshSetIndexRange( IntPtr self, int start, int count ) => EachDraw( self, x => (x.StartIndex, x.IndexCount) = (start, count) );
 	[UnmanagedCallersOnly] static void MeshNothing( IntPtr self ) { }
-	[UnmanagedCallersOnly] static void MeshMorphs( IntPtr self, int vertices, IntPtr names, int count, IntPtr deltas ) { }
+	/// <summary>
+	/// The names of its morphs, one after another in UTF-8. The renderer has the rest from the engine's mesh.
+	/// </summary>
+	[UnmanagedCallersOnly]
+	static void MeshMorphs( IntPtr self, int vertices, IntPtr morphs, int count, IntPtr names )
+	{
+		var flexes = new string[count];
+		for ( var i = 0; i < count; i++ )
+		{
+			var morph = ((Mesh.MorphNativeDesc*)morphs)[i];
+			flexes[i] = System.Text.Encoding.UTF8.GetString( (byte*)names + morph.NameOffset, morph.NameLength );
+		}
+
+		Handle.Get<PortableMesh>( self ).Flexes = flexes;
+	}
+
 
 	[UnmanagedCallersOnly]
 	static void MeshSetBounds( IntPtr self, Vector3* mins, Vector3* maxs )

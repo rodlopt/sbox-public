@@ -26,13 +26,23 @@ internal sealed unsafe class PortableAnimation( AnimationBlock* place ) : IDispo
 	IntPtr modelHandle;
 	PortableModel model;
 	void* memory;
-	int[] merge;
+	int[] merge, mergeFlexes;
 	PortableModel mergedWith;
 	IntPtr graphHandle, controller;
 	GraphInstance graph;
 	Transform[] pose;
 	int[] posed;
 	BoneConstraints constraints;
+	Flex[] flexes = [];
+
+	/// <summary>
+	/// A weight the game gives a flex controller, and how much of it shows: it eases in when it's set and out when it's cleared.
+	/// </summary>
+	struct Flex
+	{
+		public float Weight, Shown, Fade;
+		public bool IsSet;
+	}
 
 	public float PlaybackRate { get; set; } = 1;
 	public bool LowDetail { get; set; }
@@ -75,9 +85,10 @@ internal sealed unsafe class PortableAnimation( AnimationBlock* place ) : IDispo
 		constraints = next.MakeConstraints();
 		block->Place = place;
 
-		// One piece of memory for all of it: matrices, then transforms, then hashes and flags
+		// One piece of memory for all of it: matrices, then transforms, then hashes, weights and flags
 		var count = model.Bones.Count;
-		var size = count * (2 * sizeof( Matrix3x4 ) + 5 * sizeof( Transform ) + sizeof( uint ) + 1);
+		var flexCount = model.Flexes.Names.Length;
+		var size = count * (2 * sizeof( Matrix3x4 ) + 5 * sizeof( Transform ) + sizeof( uint ) + 1) + flexCount * sizeof( float );
 		memory = NativeMemory.AlignedAlloc( (nuint)Math.Max( size, 16 ), 16 );
 		NativeMemory.Clear( memory, (nuint)Math.Max( size, 16 ) );
 		block->Pose.Bones = (Matrix3x4*)memory;
@@ -88,12 +99,17 @@ internal sealed unsafe class PortableAnimation( AnimationBlock* place ) : IDispo
 		block->Parent = block->Animated + count;
 		block->Physics = block->Parent + count;
 		block->Hashes = (uint*)(block->Physics + count);
-		block->HasPhysics = (byte*)(block->Hashes + count);
+		block->Pose.FlexWeights = (float*)(block->Hashes + count);
+		block->HasPhysics = (byte*)(block->Pose.FlexWeights + flexCount);
 		for ( var i = 0; i < count; i++ ) block->Hashes[i] = StringToken.FindOrCreate( model.Bones[i].Name );
 		block->Pose.BoneCount = count;
+		block->Pose.FlexWeightCount = flexCount;
 		block->Pose.Version++;
 		block->PhysicsBones = 0;
 
+		// What the game set stays by number when the model changes, as engine2 has it
+		if ( flexes.Length < flexCount ) Array.Resize( ref flexes, flexCount );
+		UpdateFlexes( 0 );
 		BindPose();
 		CalculateWorld();
 		Span( block->World ).CopyTo( Span( block->Previous ) );
@@ -133,9 +149,46 @@ internal sealed unsafe class PortableAnimation( AnimationBlock* place ) : IDispo
 		return true;
 	}
 
+	public int FindFlex( StringToken name ) => model is null ? -1 : Array.IndexOf( model.Flexes.Hashes, name.Value );
+	public float FlexWeight( int flex ) => (uint)flex < (uint)block->Pose.FlexWeightCount ? flexes[flex].Weight : 0;
+
+	/// <summary>
+	/// Give a flex controller a weight until the next, or null to clear it.
+	/// </summary>
+	public void SetFlex( int flex, float? weight, float fade )
+	{
+		if ( (uint)flex >= (uint)block->Pose.FlexWeightCount ) return;
+		ref var set = ref flexes[flex];
+		(set.Weight, set.IsSet, set.Fade) = (weight ?? set.Weight, weight is not null, fade);
+		if ( fade <= 0 ) set.Shown = set.IsSet ? 1 : 0;
+		block->Pose.FlexWeights[flex] = set.Weight * set.Shown;
+	}
+
+	public void ClearFlexes( float fade )
+	{
+		for ( var i = 0; i < block->Pose.FlexWeightCount; i++ ) SetFlex( i, null, fade );
+	}
+
+	void UpdateFlexes( float delta )
+	{
+		for ( var i = 0; i < block->Pose.FlexWeightCount; i++ )
+		{
+			ref var flex = ref flexes[i];
+			var to = flex.IsSet ? 1 : 0;
+			if ( flex.Shown != to )
+			{
+				flex.Shown += (to - flex.Shown) * (flex.Fade > 0 ? Math.Min( delta / flex.Fade, 1 ) : 1);
+				if ( Math.Abs( to - flex.Shown ) < 0.001f ) flex.Shown = to;
+			}
+
+			block->Pose.FlexWeights[i] = flex.Weight * flex.Shown;
+		}
+	}
+
 	public void Update( float delta )
 	{
 		block->Delta = delta;
+		UpdateFlexes( delta );
 		BindPose();
 		if ( !Start() ) return;
 
@@ -192,7 +245,12 @@ internal sealed unsafe class PortableAnimation( AnimationBlock* place ) : IDispo
 			for ( var i = other.block->Pose.BoneCount - 1; i >= 0; i-- ) theirs[other.block->Hashes[i]] = i;
 			merge = new int[block->Pose.BoneCount];
 			for ( var i = 0; i < merge.Length; i++ ) merge[i] = theirs.GetValueOrDefault( block->Hashes[i], -1 );
+			mergeFlexes = [.. model.Flexes.Hashes.Select( x => Array.IndexOf( mergedWith.Flexes.Hashes, x ) )];
 		}
+
+		// A beard moves with the face it's on
+		for ( var i = 0; i < mergeFlexes.Length; i++ )
+			if ( mergeFlexes[i] >= 0 ) block->Pose.FlexWeights[i] = other.block->Pose.FlexWeights[mergeFlexes[i]];
 
 		KeepPrevious();
 		for ( var i = 0; i < merge.Length; i++ )
@@ -299,7 +357,7 @@ static unsafe partial class PortableEngine
 		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_SetFlexOverride_1 = &FlexSetAt;
 		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_GetFlexOverride = &FlexGetAt;
 		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_GetFlexOverride_1 = &FlexGet;
-		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_ClearFlexOverride = &BuilderFloat;
+		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_ClearFlexOverride = &FlexClearAll;
 		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_ClearFlexOverride_1 = &FlexClear;
 		ModelAnimationInstance.__N.CMdlnmtnnstnc_SBox_ClearFlexOverride_2 = &FlexClearAt;
 
@@ -409,12 +467,19 @@ static unsafe partial class PortableEngine
 	[UnmanagedCallersOnly] static int EventInt( IntPtr self, IntPtr key, int otherwise ) => EventData( self ).Int( Text.From( key ), otherwise );
 	[UnmanagedCallersOnly] static float EventFloat( IntPtr self, IntPtr key, float otherwise ) => EventData( self ).Float( Text.From( key ), otherwise );
 	[UnmanagedCallersOnly] static Vector3 EventVector( IntPtr self, IntPtr key, Vector3* otherwise ) => EventData( self ) is var data && Text.From( key ) is var name && data.Has( name ) ? data.Vector( name ) : *otherwise;
-	[UnmanagedCallersOnly] static void FlexSet( IntPtr self, StringToken name, float weight, float fade ) { }
-	[UnmanagedCallersOnly] static void FlexSetAt( IntPtr self, int flex, float weight, float fade ) { }
-	[UnmanagedCallersOnly] static float FlexGet( IntPtr self, StringToken name ) => 0;
-	[UnmanagedCallersOnly] static float FlexGetAt( IntPtr self, int flex ) => 0;
-	[UnmanagedCallersOnly] static void FlexClear( IntPtr self, StringToken name, float fade ) { }
-	[UnmanagedCallersOnly] static void FlexClearAt( IntPtr self, int flex, float fade ) { }
+	[UnmanagedCallersOnly] static void FlexSet( IntPtr self, StringToken name, float weight, float fade ) => FlexChange( self, name, weight, fade );
+	[UnmanagedCallersOnly] static void FlexSetAt( IntPtr self, int flex, float weight, float fade ) => PortableAnimation.Get( self ).SetFlex( flex, weight, fade );
+	[UnmanagedCallersOnly] static float FlexGet( IntPtr self, StringToken name ) => PortableAnimation.Get( self ) is var animation ? animation.FlexWeight( animation.FindFlex( name ) ) : 0;
+	[UnmanagedCallersOnly] static float FlexGetAt( IntPtr self, int flex ) => PortableAnimation.Get( self ).FlexWeight( flex );
+	[UnmanagedCallersOnly] static void FlexClear( IntPtr self, StringToken name, float fade ) => FlexChange( self, name, null, fade );
+	[UnmanagedCallersOnly] static void FlexClearAt( IntPtr self, int flex, float fade ) => PortableAnimation.Get( self ).SetFlex( flex, null, fade );
+	[UnmanagedCallersOnly] static void FlexClearAll( IntPtr self, float fade ) => PortableAnimation.Get( self ).ClearFlexes( fade );
+
+	static void FlexChange( IntPtr self, StringToken name, float? weight, float fade )
+	{
+		var animation = PortableAnimation.Get( self );
+		animation.SetFlex( animation.FindFlex( name ), weight, fade );
+	}
 
 	[UnmanagedCallersOnly] static void AnimationSetLowDetail( IntPtr self, int low ) => PortableAnimation.Get( self ).LowDetail = low != 0;
 	[UnmanagedCallersOnly] static int AnimationLowDetail( IntPtr self ) => PortableAnimation.Get( self ).LowDetail ? 1 : 0;

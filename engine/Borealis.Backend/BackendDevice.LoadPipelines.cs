@@ -13,6 +13,11 @@ public sealed partial class BackendDevice
 	/// <summary>Queue common pipelines during loading. Disabled by <c>BOREALIS_LOAD_PIPELINES=0</c>.</summary>
 	public static bool QueuesLoadPipelines { get; set; } = Environment.GetEnvironmentVariable( "BOREALIS_LOAD_PIPELINES" ) != "0";
 
+	/// <summary>Queue only the depth chain's pipelines during loading, when <see cref="QueuesLoadPipelines"/> is off.</summary>
+	public static bool QueuesDepthChains { get; set; }
+
+	const string DepthChainShader = "shaders/passes/frame/downsample_spd.shader";
+
 	internal const string CubeFilterShader = "shaders/passes/lighting/envmap_filtering_cs.shader";
 
 	// Prewarm downsampling and both GGX qualities so each capture can use its chosen quality for both GGX passes.
@@ -103,7 +108,13 @@ public sealed partial class BackendDevice
 	/// </summary>
 	internal void QueueLoadPipelines()
 	{
-		if ( !QueuesLoadPipelines || loadPipelines is { IsCompleted: false } ) return;
+		if ( loadPipelines is { IsCompleted: false } ) return;
+		if ( !QueuesLoadPipelines )
+		{
+			if ( QueuesDepthChains ) QueueDepthChains();
+			return;
+		}
+
 		var cull = GpuDrivenResidentCull ? ResidentCullShader : null;
 		var library = Shaders;
 		var gpu = Gpu;
@@ -127,6 +138,20 @@ public sealed partial class BackendDevice
 			foreach ( var (path, combos, color, layout) in objectDraws )
 			{
 				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects );
+			}
+		} );
+	}
+
+	void QueueDepthChains()
+	{
+		var library = Shaders;
+		var gpu = Gpu;
+		var objects = MaterialCache;
+		loadPipelines = Task.Run( () =>
+		{
+			foreach ( var (path, combos) in objectDispatches )
+			{
+				if ( path == DepthChainShader && !stopLoadPipelines && library.Load( path ) is { } shader ) Queue( gpu, library, shader, combos, objects );
 			}
 		} );
 	}

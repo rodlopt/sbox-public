@@ -213,6 +213,10 @@ public sealed class PortableApp
 			EngineFileSystem.InitializeConfigFolder();
 			EngineFileSystem.InitializeDataFolder();
 			var context = GlobalContext.Current;
+
+			// What the game saves, which stays when the app is updated: only the content is unpacked again
+			context.FileOrg = context.FileData = EngineFileSystem.Data;
+			Game.Cookies = new CookieContainer( "cookies", false, context.FileData );
 			context.FileMount = new AggregateFileSystem();
 			foreach ( var folder in Content.Prepend( "/core/" ) ) FileSystem.Mounted.CreateAndMount( EngineFileSystem.Root, folder );
 			EngineFileSystem.ProjectSettings = new AggregateFileSystem();
@@ -390,6 +394,7 @@ public sealed class PortableApp
 	/// </summary>
 	public void Leave() => Do( "Leaving", () =>
 	{
+		Game.Cookies?.Save();
 		Networking.Disconnect();
 		Networking.StopThread();
 		PeerNetwork.Shutdown();

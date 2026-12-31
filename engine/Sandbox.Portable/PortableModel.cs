@@ -75,6 +75,11 @@ internal sealed class PortableMesh : IDisposable
 	public int BoneCount { get; init; }
 
 	/// <summary>
+	/// The names of the flex controllers its morphs follow.
+	/// </summary>
+	public IReadOnlyList<string> Flexes { get; set; } = [];
+
+	/// <summary>
 	/// A mesh made in code starts with a draw of everything in it, which its first part replaces.
 	/// </summary>
 	public bool WholeDraw { get; set; }
@@ -142,6 +147,22 @@ internal sealed class PortableModel : IDisposable
 	public IReadOnlyList<PortableBone> Bones { get; init; } = [];
 	public IReadOnlyList<PortableAttachment> Attachments { get; init; } = [];
 	public BBox? ViewBounds { get; init; }
+
+	/// <summary>
+	/// The flex controllers of all its meshes, once each, with the hashes of their names.
+	/// </summary>
+	public (string[] Names, uint[] Hashes) Flexes
+	{
+		get
+		{
+			if ( flexes.Names is not null ) return flexes;
+			string[] names = [.. Meshes.SelectMany( x => x.Mesh.Flexes ).Distinct( StringComparer.OrdinalIgnoreCase )];
+			return flexes = (names, [.. names.Select( x => StringToken.FindOrCreate( x ) )]);
+		}
+	}
+
+	(string[] Names, uint[] Hashes) flexes;
+
 	public string KeyValues { get; init; } = "";
 
 	/// <summary>

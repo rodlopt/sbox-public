@@ -165,9 +165,9 @@ internal sealed partial class MeshRenderFeature
 	}
 
 	/// <summary>
-	/// Morphs are placed anew by every render, so only bones alone are shared.
+	/// Morphs are part of what's shared: their weights are taken once a frame, and nothing after skinning reads them.
 	/// </summary>
-	static bool SharesSkinning( MeshObject obj, int modelMesh ) => !obj.IsDeformed && obj.Mesh.SkinFor( modelMesh ) is { BoneCount: > 0 } skin && !(skin.Morphs && obj.MorphSource is not null);
+	static bool SharesSkinning( MeshObject obj, int modelMesh ) => !obj.IsDeformed && obj.Mesh.SkinFor( modelMesh ) is { BoneCount: > 0 };
 
 	/// <summary>
 	/// Remember where a mesh was skinned, for this frame's later renders.

@@ -73,6 +73,9 @@ internal static class MobileRendering
 		// Common shaders ahead of time are a second or two of a PC, and minutes of a phone. An interface's alone is half a megabyte
 		BackendDevice.QueuesLoadPipelines = false;
 
+		// But a game's effects can need the depth chain at any moment, and making it then stops the picture for up to 0.1 s
+		BackendDevice.QueuesDepthChains = true;
+
 		// Not the whole shader for every material first: it takes the driver longer, and nothing draws it for long
 		device.Surfaces.SpecializeInBackground = false;
 		device.Surfaces.SpecializeFeatures = true;
