@@ -619,6 +619,12 @@ public sealed class PortableApp
 			if ( reports++ < 40 || reports % 10 == 0 )
 				Log( $"{(Drawn - pictures) / seconds:0} fps in the headset, {missed} missed. Scene {tick / frames:0.0} ms, drawing {draw / frames:0.0} ms{(beside ? " beside it" : inline is { } why and not "covered" ? $" (not beside it: {why})" : "")}, slowest {slowest:0.0}, GPU {measured.Gpu:0.0} of {period:0.0} ms, {VRSystem.EyeSize.x:0}x{VRSystem.EyeSize.y:0} an eye{(compiling > 0 ? $", {compiling} shaders still compiling" : "")}{(loading ? ", loading" : "")}" );
 			(reported, frames, pictures, missed, tick, draw, busy, slowest) = (end / 1000, 0, Drawn, 0, 0, 0, 0, 0);
+			if ( backend.Services.MissedDiscards is var spoiled && spoiled != spoiledPictures )
+			{
+				Log( $"{spoiled - spoiledPictures} pictures can have flickered: something read what was thrown away after drawing" );
+				spoiledPictures = spoiled;
+			}
+
 			var sound = PortableEngine.AudioReport();
 
 			// Heard as a crackle. Each block more is 12 ms later to the ear
@@ -673,6 +679,9 @@ public sealed class PortableApp
 	}
 
 	const int RateTries = 4;
+
+	// The wrong guesses logged so far (BackendDevice.MissedDiscards)
+	int spoiledPictures;
 
 	string PaceFile => Path.Combine( PlayerFolder ?? Folder, "pace.txt" );
 

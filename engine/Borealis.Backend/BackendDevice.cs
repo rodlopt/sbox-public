@@ -1117,6 +1117,22 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 	/// </summary>
 	public bool DiscardsDepth { get; set; }
 
+	int missedDiscards;
+
+	/// <summary>
+	/// How often something loaded or read what a scope had thrown away (<see cref="DiscardsDepth"/>, <see cref="ResolveWhileDrawing"/>),
+	/// which spoils that picture.
+	/// </summary>
+	public int MissedDiscards => Volatile.Read( ref missedDiscards );
+
+	internal void MissedDiscard() => Interlocked.Increment( ref missedDiscards );
+
+	/// <summary>
+	/// How many scopes in a row have to go unread before one is thrown away. The same for every target, so a headset's other
+	/// eye and targets of a new size don't each have to spoil a picture to learn it. About a minute after the first miss.
+	/// </summary>
+	internal int DiscardsAfter => MissedDiscards is > 0 and var missed ? 4096 << Math.Min( missed - 1, 8 ) : 8;
+
 	/// <summary>
 	/// Custom objects and stages draw in the scope open on the frame's targets, where they'd close it and open their own
 	/// (<see cref="Borealis.Backend.ILentScope"/>), and a clear waits for the first draw after it.
