@@ -298,6 +298,18 @@ internal sealed partial class SurfaceCompiler
 						if ( compiler.vertexStage ) return -1;
 						if ( node.Source( "Input" ) == null ) return Emit( "DefaultNormal", 3, [Option( NormalTo.Name )] );
 						return Emit( key, 3, [Read( "Input" ), Option( Decode.Name ), Option( NormalFrom.Name ), Option( NormalTo.Name )] );
+					case "MultiSwitch" or "MultiSwitchReference":
+						var owner = node.ParameterSource == null ? node : compiler.graph.FindNodeOrDefault( node.ParameterSource );
+						var ports = owner.MultiSwitch.Inputs;
+						var selector = Option( "Default", owner.Id );
+						int selected = program.Convert( compiler.Input( node, ports[0] ), width );
+						for ( int i = 1; i < ports.Length; i++ )
+						{
+							int matches = Emit( "Compare", 1, [selector, program.Register( new( Number( i ) ) ), 0] );
+							int value = program.Convert( compiler.Input( node, ports[i] ), width );
+							selected = Emit( "Select", width, [value, selected, matches] );
+						}
+						return selected;
 					case "Branch" or "BranchReference" or "Select":
 						return Emit( "Select", width, [Read( "True" ), Read( "False" ), Predicate()] );
 					case "Fresnel":
@@ -307,16 +319,26 @@ internal sealed partial class SurfaceCompiler
 						return Emit( key, width, [Read( "In" )] );
 					case "Reroute":
 						return Read( "Input" );
+					case "ComponentMask":
+						var input = compiler.Input( node, "Input" );
+						var channels = ChannelNodes.ReadMask( node );
+						Span<int> parts = stackalloc int[4];
+						for ( int i = 0; i < width; i++ )
+							parts[i] = Component( input, "XYZW".IndexOf( channels[i] ) );
+						return width == 1 ? parts[0] : Emit( "CombineVector", width, parts[..width] );
 					case "SplitVector":
-						var source = compiler.Input( node, "Input" );
-						int lane = Array.IndexOf( type.Outputs, output );
-						if ( lane >= source.Width ) return 0;
-						return source.Width == 1 ? program.Register( source ) : Emit( "Component", 1, [program.Register( source ), 0, 0, lane] );
+						return Component( compiler.Input( node, "Input" ), Array.IndexOf( type.Outputs, output ) );
 					case "TextureTriplanar" or "NormapMapTriplanar" or "TextureSampler" or "TextureSamplerReference" or "TextureCube" or "TextureCubeReference":
 						return Sample( width );
 					default:
 						return type.Inputs.Length == 0 ? Emit( key, width ) : -1;
 				}
+			}
+
+			private int Component( Value source, int lane )
+			{
+				if ( lane >= source.Width ) return 0;
+				return source.Width == 1 ? program.Register( source ) : Emit( "Component", 1, [program.Register( source ), 0, 0, lane] );
 			}
 
 			private int Call( int width )

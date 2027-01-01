@@ -315,7 +315,33 @@ public sealed partial class ShaderGraphWindow
 		foreach ( var choice in definition.Choices )
 		{
 			if ( !document.CanEditChoice( model, choice ) ) continue;
-			AddRow( form, choice.Property( model, index => Change( choice.Name, () => document.SetChoice( model, choice.Name, choice.Options[index] ) ) ), compact: true );
+			if ( choice == ChannelNodes.Mask ) form.AddRow( choice.Label, new ComponentMaskControl( page, model ) );
+			else if ( choice is SwitchChoice inputs )
+			{
+				var selector = new UI.DropDown { Tooltip = choice.Description, Tokenize = false };
+				for ( int i = 0; i < inputs.Options.Length; i++ )
+					selector.Options.Add( new( inputs.Labels[i].Name, null, inputs.Options[i] ) );
+				selector.Value = inputs.Options.ElementAtOrDefault( model.SelectedIndex( inputs ) );
+				selector.ValueChanged = value => page.SetChoice( model, inputs, inputs.Index( value ) );
+				form.AddRow( "Default", selector );
+
+				form.AddHeader( "Inputs", "input" );
+				var names = inputs.Labels.Select( label => label.Name ).ToArray();
+				void SetNames( string[] next ) => Change( "InputNames", () => model.SetSwitchInputs( document, next ) );
+				for ( int i = 0; i < names.Length; i++ )
+				{
+					int slot = i;
+					AddRow( form, EditorTypeLibrary.CreateProperty( $"Input {i + 1}", () => names[slot],
+						label => SetNames( [.. names[..slot], label.Trim(), .. names[(slot + 1)..]] ) ) );
+				}
+				var buttons = form.AddChild<UI.Toolbar>();
+				var nextName = Enumerable.Range( 'A', SwitchChoice.MaxInputs ).Select( i => ((char)i).ToString() )
+					.FirstOrDefault( name => !names.Contains( name, StringComparer.OrdinalIgnoreCase ) );
+				buttons.AddButton( "Add Input", "add", () => SetNames( [.. names, nextName] ) ).Disabled = names.Length >= SwitchChoice.MaxInputs;
+				buttons.AddButton( "Remove Last", "remove", () => SetNames( names[..^1] ) ).Disabled = names.Length <= 2;
+			}
+			else if ( choice.Property( model, index => page.SetChoice( model, choice, index ) ) is { } property )
+				AddRow( form, property, compact: true );
 		}
 		if ( definition.Toggle is {} toggle )
 			Field( toggle.Name, () => model.Selected( toggle ) ?? false, value => document.SetToggle( model, toggle.Name, value ) );
@@ -388,6 +414,12 @@ public sealed partial class ShaderGraphWindow
 
 internal sealed partial class GraphPage
 {
+	internal void SetChoice( GraphNode model, ShaderChoice choice, int index )
+	{
+		if ( model.SelectedIndex( choice ) == index ) return;
+		Run( () => Edit( "Change " + choice.Label, () => document.SetChoice( model, choice.Name, choice.Options[index] ), model.Id, choice.Name ) );
+	}
+
 	// Action-backed properties call their setter directly. Both the inline editor and inspector
 	// write the typed field inside the same history gesture, including child vector components.
 	internal SerializedProperty ValueProperty( GraphNumericField field, string port, Panel editor = null )
