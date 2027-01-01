@@ -6,7 +6,7 @@ namespace Sandbox.VR;
 /// <summary>
 /// VR through OpenXR (<see cref="XRInstance"/>, <see cref="XRSession"/>), rendering on the Borealis.Vulkan device.
 /// <para>
-/// With <c>-vr</c> we look for a headset before the renderer makes its device, because the runtime decides which GPU and
+/// In the editor, or with <c>-vr</c>, we look for a headset before the renderer makes its device, because the runtime decides which GPU and
 /// Vulkan extensions to use (<see cref="CreateDevice"/>). The session starts once the game or menu is running.
 /// Rendering is in VRSystem.Rendering.cs, controllers in VRSystem.Input.cs. OpenXR's errors are logged, and setup that fails
 /// leaves VR off. <c>-vrdebug</c> logs OpenXR's own messages too.
@@ -65,7 +65,12 @@ internal static partial class VRSystem
 
 	static bool WantsHeadset()
 	{
-		if ( Application.IsManagedOnly || !CommandLine.HasSwitch( "-vr" ) || CommandLine.HasSwitch( "-novr" ) )
+		if ( Application.IsManagedOnly || CommandLine.HasSwitch( "-novr" ) )
+			return false;
+
+		// The editor is always ready for VR, anything else has to ask for it
+		var editor = Application.IsEditor && !Application.IsUnitTest;
+		if ( !editor && !CommandLine.HasSwitch( "-vr" ) )
 			return false;
 
 		if ( Application.IsHeadless || !OperatingSystem.IsWindows() )
